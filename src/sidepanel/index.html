@@ -6,28 +6,24 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header>
-      <h1>Powerbench</h1>
-      <p id="context" class="muted">Looking for an open flow...</p>
+    <header class="top">
+      <div class="brand">
+        <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#0E6E78"></rect><path d="M6 17h14M8 17v-4h10v4M9 13l2-5h4l2 5" stroke="#FFFFFF" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"></path></svg>
+        <span class="brand-name">Powerbench</span>
+        <span id="env" class="env"></span>
+      </div>
+      <div id="page" class="page-card" aria-live="polite"></div>
     </header>
-    <nav role="tablist">
-      <button role="tab" data-tab="editor" aria-selected="true">Editor</button>
-      <button role="tab" data-tab="connections" aria-selected="false">Connections</button>
-      <button role="tab" data-tab="api" aria-selected="false">API viewer</button>
-    </nav>
-    <main>
-      <section data-panel="editor">
-        <p>The flow JSON editor will appear here.</p>
-        <p class="muted">Next: Monaco editor, folding, outline, load and save.</p>
-      </section>
-      <section data-panel="connections" hidden>
-        <p>Connection references used by this flow will appear here.</p>
-        <p class="muted">Solution flows only.</p>
-      </section>
-      <section data-panel="api" hidden>
-        <p>Pick a solution and a table to get its Web API URL and records.</p>
-      </section>
-    </main>
+
+    <div id="toolbar" class="toolbar" hidden>
+      <button id="back" class="back" type="button" aria-label="Back to Home"></button>
+      <span id="tool-name" class="tool-name"></span>
+      <span id="tool-group" class="chip"></span>
+    </div>
+
+    <main id="body" class="body"></main>
+
+    <div id="toast" class="toast" role="status" hidden></div>
     <script type="module" src="main.js"></script>
   </body>
 </html>

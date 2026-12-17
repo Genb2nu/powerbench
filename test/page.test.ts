@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parsePage, webApiUrlFor } from "../src/shared/page";
+
+const ENV = "Default-1a2b3c4d-0000-0000-0000-000000000000";
+const FLOW = "7C1E2D3F-1111-2222-3333-44445555A90B";
+const SOL = "ABCDEF01-2345-6789-ABCD-EF0123456789";
+const ID = "11111111-2222-3333-4444-555555555555";
+
+test("flow page outside a solution", () => {
+  const p = parsePage(`https://make.powerautomate.com/environments/${ENV}/flows/${FLOW}`);
+  assert.deepEqual(p, { kind: "flow", url: p.url, environmentId: ENV, flowId: FLOW.toLowerCase(), solutionId: undefined });
+});
+
+test("flow page inside a solution", () => {
+  const p = parsePage(`https://make.powerautomate.com/environments/${ENV}/solutions/${SOL}/flows/${FLOW}/details`);
+  assert.equal(p.kind, "flow");
+  assert.equal(p.kind === "flow" && p.solutionId, SOL.toLowerCase());
+});
+
+test("Power Automate page without a flow", () => {
+  const p = parsePage(`https://make.powerautomate.com/environments/${ENV}/flows`);
+  assert.equal(p.kind, "power-automate");
+  assert.equal(p.kind === "power-automate" && p.environmentId, ENV);
+});
+
+test("Power Apps Studio with an app", () => {
+  const p = parsePage(
+    `https://make.powerapps.com/e/${ENV}/canvas/?action=edit&app-id=%2Fproviders%2FMicrosoft.PowerApps%2Fapps%2F${ID}`,
+  );
+  assert.equal(p.kind, "power-apps");
+  assert.equal(p.kind === "power-apps" && p.appId, ID);
+  assert.equal(p.kind === "power-apps" && p.environmentId, ENV);
+});
+
+test("model-driven record, with braces in the id", () => {
+  const p = parsePage(`https://contoso.crm5.dynamics.com/main.aspx?appid=x&pagetype=entityrecord&etn=account&id=%7B${ID}%7D`);
+  assert.equal(p.kind, "model-app");
+  if (p.kind !== "model-app") return;
+  assert.equal(p.orgUrl, "https://contoso.crm5.dynamics.com");
+  assert.deepEqual(p.page, { type: "record", table: "account", recordId: ID });
+  assert.equal(webApiUrlFor(p.orgUrl, p.page, "accounts"), `https://contoso.crm5.dynamics.com/api/data/v9.2/accounts(${ID})`);
+});
+
+test("new unsaved record has nothing to open", () => {
+  const p = parsePage("https://contoso.crm.dynamics.com/main.aspx?pagetype=entityrecord&etn=contact");
+  assert.equal(p.kind === "model-app" && p.page.type, "other");
+});
+
+test("system view uses savedQuery", () => {
+  const p = parsePage(`https://contoso.crm.dynamics.com/main.aspx?pagetype=entitylist&etn=contact&viewid=${ID}&viewType=1039`);
+  if (p.kind !== "model-app") return assert.fail("not a model app");
+  assert.equal(webApiUrlFor(p.orgUrl, p.page, "contacts"), `https://contoso.crm.dynamics.com/api/data/v9.2/contacts?savedQuery=${ID}`);
+});
+
+test("personal view uses userQuery", () => {
+  const p = parsePage(`https://contoso.crm.dynamics.com/main.aspx?pagetype=entitylist&etn=contact&viewid=${ID}&viewType=4230`);
+  if (p.kind !== "model-app") return assert.fail("not a model app");
+  assert.equal(webApiUrlFor(p.orgUrl, p.page, "contacts"), `https://contoso.crm.dynamics.com/api/data/v9.2/contacts?userQuery=${ID}`);
+});
+
+test("list without a view id opens the whole table", () => {
+  const p = parsePage("https://contoso.crm.dynamics.com/main.aspx?pagetype=entitylist&etn=contact");
+  if (p.kind !== "model-app") return assert.fail("not a model app");
+  assert.equal(webApiUrlFor(p.orgUrl, p.page, "contacts"), "https://contoso.crm.dynamics.com/api/data/v9.2/contacts");
+});
+
+test("other sites and bad input", () => {
+  assert.equal(parsePage("https://example.com/").kind, "other");
+  assert.equal(parsePage("chrome://extensions").kind, "other");
+  assert.equal(parsePage("not a url").kind, "other");
+  assert.equal(parsePage(undefined).kind, "other");
+  assert.equal(parsePage("https://evil.dynamics.com.example.com/main.aspx?pagetype=entitylist&etn=a").kind, "other");
+});
