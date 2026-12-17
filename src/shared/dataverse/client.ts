@@ -207,3 +207,45 @@ export function cellText(row: Record<string, unknown>, col: string): string {
   if (v === null || v === undefined) return "";
   return typeof v === "object" ? JSON.stringify(v) : String(v);
 }
+
+// ---------- connection references ----------
+
+export type ConnectionReference = {
+  id: string;
+  logicalName: string;
+  displayName: string;
+  /** e.g. /providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps */
+  connectorId: string;
+  /** Empty when the reference has no connection set yet. */
+  connectionId: string | null;
+  owner: string;
+};
+
+type ConnRefRow = {
+  connectionreferenceid: string;
+  connectionreferencelogicalname: string;
+  connectionreferencedisplayname: string | null;
+  connectorid: string | null;
+  connectionid: string | null;
+  "_ownerid_value@OData.Community.Display.V1.FormattedValue"?: string;
+};
+
+const SAFE_NAME = /^[A-Za-z0-9_]+$/;
+
+/** All connection references in the environment for one connector, e.g. shared_commondataserviceforapps. */
+export async function listConnectionReferences(orgUrl: string, apiName: string): Promise<ConnectionReference[]> {
+  if (!SAFE_NAME.test(apiName)) throw new DataverseError(`Not a connector name: ${apiName}`);
+  const res = await dvGet<{ value: ConnRefRow[] }>(
+    orgUrl,
+    "connectionreferences?$select=connectionreferenceid,connectionreferencelogicalname,connectionreferencedisplayname,connectorid,connectionid,_ownerid_value" +
+      `&$filter=endswith(connectorid,'/${apiName}') and statecode eq 0&$orderby=connectionreferencedisplayname`,
+  );
+  return res.value.map((r) => ({
+    id: r.connectionreferenceid,
+    logicalName: r.connectionreferencelogicalname,
+    displayName: r.connectionreferencedisplayname || r.connectionreferencelogicalname,
+    connectorId: r.connectorid ?? "",
+    connectionId: r.connectionid || null,
+    owner: r["_ownerid_value@OData.Community.Display.V1.FormattedValue"] ?? "",
+  }));
+}
