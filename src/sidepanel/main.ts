@@ -8,6 +8,7 @@ import { parsePage, webApiUrlFor, type PageContext } from "../shared/page";
 import { h } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
+import { mountFlowEditorView, unmountFlowEditor } from "./views/flow-editor-view";
 import {
   GROUP_TITLES,
   TOOLS,
@@ -192,11 +193,7 @@ function renderTiles(container: HTMLElement): void {
 // The Flow editor, Connection references and API viewer arrive in the next pull requests.
 
 const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }> = {
-  "flow-editor": {
-    label: "Flow editor",
-    group: "power-automate",
-    next: "Next: load the whole flow JSON (definition and connection references) into an editor with folding, an outline, Copy whole flow and Maximize.",
-  },
+  "flow-editor": { label: "Flow editor", group: "power-automate", next: "" },
   "connection-refs": {
     label: "Connection references",
     group: "power-automate",
@@ -212,6 +209,10 @@ function renderView(view: ViewId): void {
 
   if (view === "api-viewer") {
     mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
+  if (view === "flow-editor") {
+    mountFlowEditorView(bodyEl, situation, actions, () => void refresh());
     return;
   }
 
@@ -246,6 +247,8 @@ function render(focusSearch = false): void {
   renderHeader();
   const inView = route.name === "view";
   toolbarEl.hidden = !inView;
+  bodyEl.classList.toggle("body-editor", route.name === "view" && route.view === "flow-editor");
+  if (route.name !== "view" || route.view !== "flow-editor") unmountFlowEditor();
   if (route.name === "view") renderView(route.view);
   else renderHome(focusSearch);
 }
@@ -257,6 +260,8 @@ backEl.addEventListener("click", () => {
 });
 
 document.addEventListener("keydown", (e) => {
+  // Keys typed in the code editor belong to it (Ctrl+K starts its fold shortcuts, Esc closes its widgets).
+  if (e.target instanceof Element && e.target.closest(".monaco-editor")) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     route = { name: "home" };

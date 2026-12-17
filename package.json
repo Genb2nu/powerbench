@@ -16,5 +16,9 @@
     "@types/node": "^22.20.8",
     "esbuild": "^0.24.0",
     "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.3.1",
+    "monaco-editor": "^0.58.0"
   }
 }

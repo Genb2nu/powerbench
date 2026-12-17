@@ -15,7 +15,14 @@ export class SignInNeeded extends Error {
   }
 }
 
-export class DataverseError extends Error {}
+export class DataverseError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 type Raw = { ok: boolean; status: number; text: string; redirected: boolean };
 
@@ -55,7 +62,7 @@ export async function dvGet<T>(orgUrl: string, path: string): Promise<T> {
   const tabId = await orgTab(orgUrl);
   const raw = tabId !== undefined ? await viaTab(tabId, url) : await direct(url);
   if (raw.redirected || raw.status === 401 || raw.status === 0) throw new SignInNeeded(orgUrl);
-  if (!raw.ok) throw new DataverseError(errorMessage(raw));
+  if (!raw.ok) throw new DataverseError(errorMessage(raw), raw.status);
   try {
     return JSON.parse(raw.text) as T;
   } catch {

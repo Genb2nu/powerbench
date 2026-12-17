@@ -1,0 +1,27 @@
+/* Flow editor, shared by the side panel and the full-width tab. */
+.body-editor { padding: 10px 12px 12px; gap: 0; overflow: hidden; }
+.fe-host, .fe { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.fe-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.fe-meta strong { font-size: 14px; }
+.fe-pill { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); color: var(--ink-2); }
+.fe-sub { flex-basis: 100%; font-size: 11px; color: var(--muted); }
+.fe-split { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.fe-outline-wrap { border: 1px solid var(--line); border-radius: 8px; flex-shrink: 0; }
+.fe-outline-wrap summary { cursor: pointer; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.fe-outline { max-height: 22vh; overflow-y: auto; display: flex; flex-direction: column; padding-bottom: 4px; }
+.fe-node { display: flex; align-items: baseline; gap: 6px; border: 0; background: none; text-align: left; padding: 3px 8px; font-size: 12px; cursor: pointer; border-radius: 5px; margin: 0 4px; color: var(--ink); }
+.fe-node:hover { background: var(--surface-2); }
+.fe-node[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.fe-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-type { font-size: 10px; color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
+.fe-trigger .fe-name { color: var(--muted); }
+.fe-branch .fe-name { font-style: italic; color: var(--muted); }
+.fe-code { flex: 1; min-height: 240px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.fe-status { margin: 0; }
+
+/* full-width tab */
+.editor-page { height: 100vh; }
+.editor-top .tool-name { color: var(--muted); font-weight: 600; }
+.fe-max .fe-split { flex-direction: row; }
+.fe-max .fe-outline-wrap { width: 280px; display: flex; flex-direction: column; }
+.fe-max .fe-outline { max-height: none; flex: 1; }
