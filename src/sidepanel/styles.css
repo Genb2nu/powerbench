@@ -114,3 +114,17 @@ button { font: inherit; color: inherit; }
 .fe-pill { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--surface-2); color: var(--ink-2); }
 .fe-sub { flex-basis: 100%; font-size: 11px; color: var(--muted); }
 .btn:disabled { opacity: 0.5; cursor: default; }
+
+/* Copy to another environment */
+.inline { display: flex; gap: 6px; }
+.inline input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 8px; }
+.map-row { display: flex; flex-direction: column; gap: 4px; padding: 7px 0; border-top: 1px solid var(--line); }
+.map-row select, .card select, .card input[type="text"] { font: inherit; border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 8px; background: var(--surface); }
+.radio { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.warn-card summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #6b4600; }
+.warn-list { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.warn-list li { display: flex; flex-direction: column; }
+.warn-list code { font-size: 11px; word-break: break-all; }
+.actions-col { display: flex; flex-direction: column; gap: 6px; }
+.note.ok { background: #e3f4e8; color: #1d5b2f; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.note.ok p { margin: 0; }
