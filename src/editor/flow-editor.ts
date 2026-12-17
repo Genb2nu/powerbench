@@ -2,14 +2,17 @@
 // Copy whole flow, Copy action and Maximize. Built as its own bundle so the side panel
 // only loads Monaco when the editor is opened. The standalone tab (Maximize) uses it too.
 //
-// Read-only for now: saving back to the flow is the next piece.
+// Saving writes workflow.clientdata back through Dataverse, after local checks and a
+// local backup of the version being replaced.
 
 import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/features/register.all";
 import "monaco-editor/language/json/monaco.contribution";
 import "./flow-editor.css";
 import { buildOutline, flatten, itemAt, itemJson, type OutlineItem } from "../shared/flow/outline";
-import { loadFlow, STATE_LABEL, type LoadedFlow } from "../shared/flow/load";
+import { loadFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../shared/flow/load";
+import { addBackup, listBackups } from "../shared/flow/backups";
+import { validateFlowJson, type Problem } from "../shared/flow/validate";
 import { SignInNeeded } from "../shared/dataverse/client";
 
 self.MonacoEnvironment = {
@@ -77,20 +80,24 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
 }
 
 function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): monaco.editor.IStandaloneCodeEditor {
-  const text = flow.json;
-  const outline = buildOutline(text);
+  let saved = flow.json; // what the flow holds now
+  let modifiedOn = flow.modifiedOn;
+  let outline = buildOutline(saved);
+  let problems: Problem[] = [];
 
-  // Header: name, state, and the actions.
+  // Header: name, state, unsaved marker.
   const meta = h("div", "fe-meta");
-  meta.append(h("strong", undefined, flow.name), h("span", "fe-pill", STATE_LABEL[flow.state] ?? `State ${flow.state}`));
-  meta.append(h("span", "fe-sub", `Solution flow · read-only for now · ${text.length.toLocaleString()} characters`));
+  const dirtyPill = h("span", "fe-pill fe-dirty", "Unsaved changes");
+  const sub = h("span", "fe-sub");
+  meta.append(h("strong", undefined, flow.name), h("span", "fe-pill", STATE_LABEL[flow.state] ?? `State ${flow.state}`), dirtyPill, sub);
+  const updateSub = () => {
+    sub.textContent = `Solution flow · last saved ${new Date(modifiedOn).toLocaleString()} · ${model.getValueLength().toLocaleString()} characters`;
+  };
 
   const host = h("div", "fe-code");
-  const model = monaco.editor.createModel(text, "json");
+  const model = monaco.editor.createModel(saved, "json");
   const editor = monaco.editor.create(host, {
     model,
-    readOnly: true,
-    readOnlyMessage: { value: "Read-only for now. Saving comes in the next update." },
     automaticLayout: true,
     minimap: { enabled: !!opts.maximized },
     folding: true,
@@ -103,6 +110,7 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
     stickyScroll: { enabled: true },
   });
 
+  const text = () => model.getValue();
   const current = (): OutlineItem | undefined => {
     const pos = editor.getPosition();
     return pos ? itemAt(outline, model.getOffsetAt(pos)) : undefined;
@@ -111,12 +119,86 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
   const copyAction = () => {
     const it = current();
     if (!it) return opts.toast("Put the cursor inside an action first, or pick one in the outline.");
-    opts.copy(itemJson(text, it), `Copied ${it.name}`);
+    try {
+      opts.copy(itemJson(text(), it), `Copied ${it.name}`);
+    } catch {
+      opts.toast("Fix the JSON errors first, then copy.");
+    }
+  };
+
+  // ----- save, revert, backups -----
+  const saveBtn = btn("Save", () => void save(false), "btn primary");
+  const revertBtn = btn("Revert", () => {
+    model.setValue(saved);
+    opts.toast("Back to the saved version.");
+  });
+  const backupsSel = h("select", "fe-backups");
+  backupsSel.setAttribute("aria-label", "Earlier versions");
+
+  const refreshBackups = async () => {
+    const list = await listBackups(opts.orgUrl, flow.workflowId);
+    backupsSel.replaceChildren(h("option", undefined, list.length ? `Earlier versions (${list.length})` : "No earlier versions yet"));
+    backupsSel.disabled = list.length === 0;
+    list.forEach((b, i) => {
+      const o = h("option", undefined, `Before save on ${new Date(b.savedAt).toLocaleString()}`);
+      o.value = String(i);
+      backupsSel.append(o);
+    });
+    backupsSel.onchange = () => {
+      const b = list[Number(backupsSel.value)];
+      backupsSel.selectedIndex = 0;
+      if (!b) return;
+      model.setValue(b.json);
+      opts.toast("Loaded an earlier version into the editor. Save to put it back on the flow.");
+    };
+  };
+
+  let saving = false;
+  const save = async (force: boolean) => {
+    if (saving) return;
+    const json = text();
+    problems = validateFlowJson(json);
+    showProblems();
+    if (problems.some((p) => p.severity === "error")) return opts.toast("Fix the errors listed above before saving.");
+    if (flow.state === 1 && !force && !confirm(`"${flow.name}" is turned on. Save your changes to the live flow?`)) return;
+    saving = true;
+    saveBtn.textContent = "Saving…";
+    try {
+      await addBackup(opts.orgUrl, flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: saved });
+      modifiedOn = await saveFlow(opts.orgUrl, flow.workflowId, json, modifiedOn, force);
+      saved = json;
+      opts.toast("Saved. Reload the designer tab to see the change there.");
+      void refreshBackups();
+    } catch (err) {
+      if (err instanceof SaveConflict) {
+        if (confirm(`${err.message}\n\nOverwrite their changes with yours?`)) {
+          saving = false;
+          saveBtn.textContent = "Save";
+          return save(true);
+        }
+      } else {
+        opts.toast(`Not saved: ${(err as Error).message}`);
+      }
+    } finally {
+      saving = false;
+      saveBtn.textContent = "Save";
+      syncDirty();
+    }
+  };
+
+  const syncDirty = () => {
+    const dirty = text() !== saved;
+    dirtyPill.hidden = !dirty;
+    saveBtn.disabled = !dirty || saving;
+    revertBtn.disabled = !dirty;
+    updateSub();
   };
 
   const toolbar = h("div", "actions fe-toolbar");
   toolbar.append(
-    btn("Copy whole flow", () => opts.copy(text, "Copied the whole flow: definition and connection references"), "btn primary"),
+    saveBtn,
+    revertBtn,
+    btn("Copy whole flow", () => opts.copy(text(), "Copied the whole flow: definition and connection references")),
     btn("Copy action", copyAction),
     btn("Collapse all", () => void editor.getAction("editor.foldAll")?.run()),
     btn("Expand all", () => void editor.getAction("editor.unfoldAll")?.run()),
@@ -129,22 +211,49 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
       }),
     );
   }
+  toolbar.append(backupsSel);
 
-  // Outline: click to jump to and select an action.
+  // ----- problems: listed under the toolbar and marked in the editor -----
+  const problemsEl = h("div", "fe-problems");
+  const showProblems = () => {
+    monaco.editor.setModelMarkers(
+      model,
+      "powerbench",
+      problems.map((p) => {
+        const a = model.getPositionAt(p.offset);
+        const b = model.getPositionAt(p.offset + p.length);
+        return {
+          message: p.message,
+          severity: p.severity === "error" ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
+          startLineNumber: a.lineNumber,
+          startColumn: a.column,
+          endLineNumber: b.lineNumber,
+          endColumn: b.column,
+        };
+      }),
+    );
+    problemsEl.replaceChildren(
+      ...problems.slice(0, 6).map((p) => {
+        const row = btn("", () => {
+          const pos = model.getPositionAt(p.offset);
+          editor.setPosition(pos);
+          editor.revealPositionInCenter(pos);
+          editor.focus();
+        }, `fe-problem fe-${p.severity}`);
+        row.textContent = `Line ${model.getPositionAt(p.offset).lineNumber}: ${p.message}`;
+        return row;
+      }),
+    );
+    if (problems.length > 6) problemsEl.append(h("p", "muted", `…and ${problems.length - 6} more`));
+  };
+
+  // ----- outline: click to jump to and select an action -----
   const list = h("div", "fe-outline");
   list.setAttribute("role", "tree");
   list.setAttribute("aria-label", "Flow outline");
-  const rows = new Map<OutlineItem, HTMLButtonElement>();
-  for (const { item, depth } of flatten(outline)) {
-    const row = btn("", () => reveal(item), `fe-node fe-${item.kind}`);
-    row.style.paddingLeft = `${8 + depth * 12}px`;
-    row.setAttribute("role", "treeitem");
-    row.append(h("span", "fe-name", item.name));
-    if (item.type) row.append(h("span", "fe-type", item.type));
-    rows.set(item, row);
-    list.append(row);
-  }
-  if (outline.length === 0) list.append(h("p", "muted pad", "No actions found."));
+  const summary = h("summary");
+  let rows = new Map<OutlineItem, HTMLButtonElement>();
+  let active: HTMLButtonElement | undefined;
 
   const reveal = (it: OutlineItem) => {
     const start = model.getPositionAt(it.offset);
@@ -156,13 +265,26 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
     editor.focus();
   };
 
-  // Keep the outline in step with the cursor.
-  let active: HTMLButtonElement | undefined;
-  editor.onDidChangeCursorPosition(() => {
-    const row = (() => {
-      const it = current();
-      return it ? rows.get(it) : undefined;
-    })();
+  const drawOutline = () => {
+    rows = new Map();
+    active = undefined;
+    list.replaceChildren();
+    for (const { item, depth } of flatten(outline)) {
+      const row = btn("", () => reveal(item), `fe-node fe-${item.kind}`);
+      row.style.paddingLeft = `${8 + depth * 12}px`;
+      row.setAttribute("role", "treeitem");
+      row.append(h("span", "fe-name", item.name));
+      if (item.type) row.append(h("span", "fe-type", item.type));
+      rows.set(item, row);
+      list.append(row);
+    }
+    if (outline.length === 0) list.append(h("p", "muted pad", "No actions found."));
+    summary.textContent = `Outline · ${flatten(outline).filter((r) => r.item.kind !== "branch").length} steps`;
+  };
+
+  const syncActive = () => {
+    const it = current();
+    const row = it ? rows.get(it) : undefined;
     if (row === active) return;
     active?.removeAttribute("aria-current");
     active = row;
@@ -170,15 +292,38 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
       row.setAttribute("aria-current", "true");
       row.scrollIntoView({ block: "nearest" });
     }
+  };
+  editor.onDidChangeCursorPosition(syncActive);
+
+  // Re-check and re-outline shortly after typing stops.
+  let timer: number | undefined;
+  model.onDidChangeContent(() => {
+    syncDirty();
+    clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      problems = validateFlowJson(text());
+      showProblems();
+      const next = buildOutline(text());
+      if (next.length || !problems.some((p) => p.message.startsWith("JSON error"))) {
+        outline = next;
+        drawOutline();
+        syncActive();
+      }
+    }, 400);
   });
+
+  // Ctrl+S saves.
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void save(false));
 
   const outlineWrap = h("details", "fe-outline-wrap");
   outlineWrap.open = true;
-  const summary = h("summary", undefined, `Outline · ${flatten(outline).filter((r) => r.item.kind !== "branch").length} steps`);
   outlineWrap.append(summary, list);
+  drawOutline();
 
   const split = h("div", "fe-split");
   split.append(outlineWrap, host);
-  root.replaceChildren(meta, toolbar, split);
+  root.replaceChildren(meta, toolbar, problemsEl, split);
+  syncDirty();
+  void refreshBackups();
   return editor;
 }

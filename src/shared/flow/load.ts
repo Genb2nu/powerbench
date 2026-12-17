@@ -2,7 +2,7 @@
 // the documented route. "My flows" that aren't in Dataverse need the Flow API, which
 // is not built yet.
 
-import { DataverseError, dvGet } from "../dataverse/client";
+import { DataverseError, dvGet, dvUpdate } from "../dataverse/client";
 
 export type LoadedFlow = {
   source: "dataverse";
@@ -54,3 +54,33 @@ export function prettyJson(raw: string): string {
 }
 
 export const STATE_LABEL: Record<number, string> = { 0: "Off", 1: "On", 2: "Suspended" };
+
+export class SaveConflict extends Error {
+  constructor(readonly modifiedOn: string) {
+    super(
+      "Someone changed this flow since you opened it (maybe in the designer). Reload to get their version, or save anyway to overwrite it.",
+    );
+  }
+}
+
+/**
+ * Saves edited JSON back to the flow (PATCH workflow.clientdata, the documented route).
+ * Refuses if the flow changed since `expectedModifiedOn`, unless `force` is set.
+ * Returns the new modifiedon.
+ */
+export async function saveFlow(
+  orgUrl: string,
+  workflowId: string,
+  json: string,
+  expectedModifiedOn: string,
+  force = false,
+): Promise<string> {
+  const clientdata = JSON.stringify(JSON.parse(json)); // compact, as Power Automate stores it
+  if (!force) {
+    const now = await dvGet<{ modifiedon: string }>(orgUrl, `workflows(${workflowId})?$select=modifiedon`);
+    if (now.modifiedon !== expectedModifiedOn) throw new SaveConflict(now.modifiedon);
+  }
+  await dvUpdate(orgUrl, `workflows(${workflowId})`, { clientdata });
+  const after = await dvGet<{ modifiedon: string }>(orgUrl, `workflows(${workflowId})?$select=modifiedon`);
+  return after.modifiedon;
+}
