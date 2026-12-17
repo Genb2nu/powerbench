@@ -25,3 +25,12 @@
 .fe-max .fe-split { flex-direction: row; }
 .fe-max .fe-outline-wrap { width: 280px; display: flex; flex-direction: column; }
 .fe-max .fe-outline { max-height: none; flex: 1; }
+.fe-dirty { background: #fff5db; color: #6b4600; }
+.fe-dirty[hidden] { display: none; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.fe-backups { font: inherit; font-size: 12px; border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px; background: var(--surface); color: var(--ink-2); max-width: 100%; }
+.fe-problems { display: flex; flex-direction: column; gap: 2px; }
+.fe-problems:empty { display: none; }
+.fe-problem { border: 0; text-align: left; font-size: 12px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.fe-problem.fe-error { background: #fde7e9; color: #8a1c25; }
+.fe-problem.fe-warning { background: #fff5db; color: #6b4600; }

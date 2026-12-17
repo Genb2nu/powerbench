@@ -38,12 +38,14 @@ async function orgTab(orgUrl: string): Promise<number | undefined> {
   return tabs.find((t) => t.status === "complete")?.id ?? tabs[0]?.id;
 }
 
-async function viaTab(tabId: number, url: string): Promise<Raw> {
+type Req = { method: "GET" | "PATCH" | "POST"; body?: string; headers?: Record<string, string> };
+
+async function viaTab(tabId: number, url: string, req: Req): Promise<Raw> {
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
-    args: [url, HEADERS],
-    func: async (u: string, headers: Record<string, string>) => {
-      const r = await fetch(u, { credentials: "include", headers });
+    args: [url, req.method, { ...HEADERS, ...req.headers }, req.body ?? null],
+    func: async (u: string, method: string, headers: Record<string, string>, body: string | null) => {
+      const r = await fetch(u, { method, credentials: "include", headers, body });
       return { ok: r.ok, status: r.status, text: await r.text(), redirected: r.redirected };
     },
   });
@@ -51,23 +53,43 @@ async function viaTab(tabId: number, url: string): Promise<Raw> {
   return res.result as Raw;
 }
 
-async function direct(url: string): Promise<Raw> {
-  const r = await fetch(url, { credentials: "include", headers: HEADERS, redirect: "manual" });
+async function direct(url: string, req: Req): Promise<Raw> {
+  const r = await fetch(url, {
+    method: req.method,
+    credentials: "include",
+    headers: { ...HEADERS, ...req.headers },
+    body: req.body,
+    redirect: "manual",
+  });
   return { ok: r.ok, status: r.status, text: r.type === "opaqueredirect" ? "" : await r.text(), redirected: r.type === "opaqueredirect" };
+}
+
+async function send(orgUrl: string, path: string, req: Req): Promise<Raw> {
+  const url = `${orgUrl}${API_PATH}${path}`;
+  const tabId = await orgTab(orgUrl);
+  const raw = tabId !== undefined ? await viaTab(tabId, url, req) : await direct(url, req);
+  if (raw.redirected || raw.status === 401 || raw.status === 0) throw new SignInNeeded(orgUrl);
+  if (!raw.ok) throw new DataverseError(errorMessage(raw), raw.status);
+  return raw;
 }
 
 /** GET a Web API path (relative to /api/data/v9.2/) and parse the JSON. */
 export async function dvGet<T>(orgUrl: string, path: string): Promise<T> {
-  const url = `${orgUrl}${API_PATH}${path}`;
-  const tabId = await orgTab(orgUrl);
-  const raw = tabId !== undefined ? await viaTab(tabId, url) : await direct(url);
-  if (raw.redirected || raw.status === 401 || raw.status === 0) throw new SignInNeeded(orgUrl);
-  if (!raw.ok) throw new DataverseError(errorMessage(raw), raw.status);
+  const raw = await send(orgUrl, path, { method: "GET" });
   try {
     return JSON.parse(raw.text) as T;
   } catch {
     throw new SignInNeeded(orgUrl); // an HTML sign-in page instead of JSON
   }
+}
+
+/** PATCH an existing row. If-Match: * stops it from creating a row that isn't there. */
+export async function dvUpdate(orgUrl: string, path: string, body: unknown): Promise<void> {
+  await send(orgUrl, path, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json; charset=utf-8", "If-Match": "*" },
+  });
 }
 
 function errorMessage(raw: Raw): string {
