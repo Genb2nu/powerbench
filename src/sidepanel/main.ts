@@ -5,7 +5,9 @@
 import { entitySetName } from "../shared/dataverse/entity-set";
 import { getEnvironmentUrls } from "../shared/environments";
 import { parsePage, webApiUrlFor, type PageContext } from "../shared/page";
+import { h } from "./dom";
 import { icon, type IconName } from "./icons";
+import { mountApiViewer } from "./views/api-viewer";
 import {
   GROUP_TITLES,
   TOOLS,
@@ -35,18 +37,6 @@ let situation: Situation = situationFrom({ kind: "other", url: "" }, {});
 let pageTitle = "";
 let route: Route = { name: "home" };
 let query = "";
-
-/** Tiny element helper. */
-function h<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  props: Partial<Record<string, string>> = {},
-  ...children: (Node | string | null | undefined)[]
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) if (v !== undefined) el.setAttribute(k, v);
-  for (const c of children) if (c != null) el.append(c);
-  return el;
-}
 
 // ---------- actions shared by every tool ----------
 
@@ -212,17 +202,18 @@ const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }>
     group: "power-automate",
     next: "Next: list the connection references this flow uses, flag duplicates, and merge or repoint them.",
   },
-  "api-viewer": {
-    label: "API viewer",
-    group: "dataverse",
-    next: "Next: pick a solution and a table to get its logical name, entity set name and Web API URL, then browse records.",
-  },
+  "api-viewer": { label: "API viewer", group: "dataverse", next: "" },
 };
 
 function renderView(view: ViewId): void {
   const info = VIEW_INFO[view];
   toolNameEl.textContent = info.label;
   toolGroupEl.textContent = GROUP_TITLES[info.group];
+
+  if (view === "api-viewer") {
+    mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
 
   const tool = TOOLS.find((t) => t.id === view);
   const availability = tool?.availability(situation);
