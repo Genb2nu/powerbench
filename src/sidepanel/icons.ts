@@ -20,6 +20,7 @@ export const ICONS = {
   search: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M21 21l-5-5",
   back: "M15 6l-6 6 6 6",
   page: "M6 3h9l4 4v14H6zM14 3v5h5",
+  send: "M4 12h12M12 6l6 6-6 6M20 4v16",
 } as const;
 
 export type IconName = keyof typeof ICONS;

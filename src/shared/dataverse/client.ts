@@ -92,6 +92,25 @@ export async function dvUpdate(orgUrl: string, path: string, body: unknown): Pro
   });
 }
 
+/** POST a new row and return the columns asked for in `select`. */
+export async function dvCreate<T>(orgUrl: string, entitySet: string, body: unknown, select: string): Promise<T> {
+  const raw = await send(orgUrl, `${entitySet}?$select=${select}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json; charset=utf-8", Prefer: "return=representation" },
+  });
+  return JSON.parse(raw.text) as T;
+}
+
+/** Call an unbound Web API action, e.g. AddSolutionComponent. */
+export async function dvAction(orgUrl: string, action: string, body: unknown): Promise<void> {
+  await send(orgUrl, action, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
 function errorMessage(raw: Raw): string {
   try {
     const body = JSON.parse(raw.text) as { error?: { message?: string } };

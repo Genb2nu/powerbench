@@ -31,6 +31,8 @@ export type FlowEditorOptions = {
   copy(text: string, toast: string): void;
   toast(message: string): void;
   openTab(url: string): void;
+  /** Opens the copy-to-another-environment tool (side panel only). */
+  openCopy?: () => void;
 };
 
 type Handle = { dispose(): void };
@@ -211,6 +213,7 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
       }),
     );
   }
+  if (opts.openCopy) toolbar.append(btn("Save a copy to another environment…", opts.openCopy));
   toolbar.append(backupsSel);
 
   // ----- problems: listed under the toolbar and marked in the editor -----

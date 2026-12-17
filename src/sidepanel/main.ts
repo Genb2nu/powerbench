@@ -9,6 +9,7 @@ import { h } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
 import { mountConnectionRefs } from "./views/connection-refs";
+import { mountCopyEnv } from "./views/copy-env";
 import { mountFlowEditorView, unmountFlowEditor } from "./views/flow-editor-view";
 import {
   GROUP_TITLES,
@@ -196,6 +197,7 @@ function renderTiles(container: HTMLElement): void {
 const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }> = {
   "flow-editor": { label: "Flow editor", group: "power-automate", next: "" },
   "connection-refs": { label: "Connection references", group: "power-automate", next: "" },
+  "copy-env": { label: "Copy to another environment", group: "power-automate", next: "" },
   "api-viewer": { label: "API viewer", group: "dataverse", next: "" },
 };
 
@@ -206,6 +208,10 @@ function renderView(view: ViewId): void {
 
   if (view === "api-viewer") {
     mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
+  if (view === "copy-env") {
+    mountCopyEnv(bodyEl, situation, actions, () => void refresh());
     return;
   }
   if (view === "connection-refs") {
