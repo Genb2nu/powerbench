@@ -1,0 +1,170 @@
+// Connection references tool: which references this flow uses, which connectors have
+// more than one (duplicates), and a one-click way to point every step of a connector
+// at one reference, for example a service account's. Saves the flow like the editor does.
+
+import { listConnectionReferences, SignInNeeded, type ConnectionReference } from "../../shared/dataverse/client";
+import { addBackup } from "../../shared/flow/backups";
+import { connectorLabel, groupByConnector, readRefs, repoint, type ConnectorGroup } from "../../shared/flow/connrefs";
+import { loadFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
+import { button, h } from "../dom";
+import type { Situation, ToolActions } from "../tools";
+import { orgForm } from "./org-form";
+
+type Loaded = { flow: LoadedFlow; groups: ConnectorGroup[]; options: Map<string, ConnectionReference[] | Error> };
+
+let mounted: { key: string; root: HTMLElement } | undefined;
+
+export function mountConnectionRefs(body: HTMLElement, s: Situation, actions: ToolActions, orgSaved: () => void): void {
+  if (s.page.kind !== "flow") {
+    mounted = undefined;
+    body.replaceChildren(h("p", { class: "note" }, "Open a solution flow in Power Automate to use this."));
+    return;
+  }
+  if (!s.orgUrl) {
+    mounted = undefined;
+    body.replaceChildren(orgForm(s.environmentId, orgSaved));
+    return;
+  }
+  const key = `${s.orgUrl}|${s.page.flowId}`;
+  if (mounted?.key === key && body.contains(mounted.root)) return;
+  const root = h("div", { class: "view cr" });
+  mounted = { key, root };
+  body.replaceChildren(root);
+  void load(root, s.orgUrl, s.page.flowId, actions);
+}
+
+async function load(root: HTMLElement, orgUrl: string, flowId: string, actions: ToolActions): Promise<void> {
+  root.replaceChildren(h("p", { class: "muted" }, "Loading connection references…"));
+  try {
+    const flow = await loadFlow(orgUrl, flowId);
+    const groups = groupByConnector(readRefs(flow.json));
+    const options = new Map<string, ConnectionReference[] | Error>();
+    await Promise.all(
+      groups.map(async (g) => {
+        try {
+          options.set(g.apiName, await listConnectionReferences(orgUrl, g.apiName));
+        } catch (err) {
+          options.set(g.apiName, err as Error);
+        }
+      }),
+    );
+    draw(root, orgUrl, flowId, { flow, groups, options }, actions);
+  } catch (err) {
+    root.replaceChildren(h("p", { class: err instanceof SignInNeeded ? "note warn" : "note error" }, (err as Error).message));
+  }
+}
+
+/** Prefer a service account's reference: "svc" or "service" in its names or owner. */
+function preferred(list: ConnectionReference[], current: string[]): string | undefined {
+  const svc = list.find((r) => /\bsvc|service/i.test(`${r.logicalName} ${r.displayName} ${r.owner}`) && r.connectionId);
+  return svc?.logicalName ?? current.find((c) => list.some((r) => r.logicalName === c)) ?? list[0]?.logicalName;
+}
+
+function draw(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, actions: ToolActions): void {
+  const { flow, groups } = data;
+  const dupCount = groups.filter((g) => g.duplicate).length;
+  const head = h(
+    "div",
+    { class: "fe-meta" },
+    h("strong", {}, flow.name),
+    h("span", { class: "fe-pill" }, STATE_LABEL[flow.state] ?? `State ${flow.state}`),
+    h(
+      "span",
+      { class: "fe-sub" },
+      groups.length === 0
+        ? "This flow uses no connection references."
+        : dupCount
+          ? `${dupCount} connector${dupCount > 1 ? "s use" : " uses"} more than one reference.`
+          : "Each connector uses one reference.",
+    ),
+  );
+  root.replaceChildren(head, ...groups.map((g) => groupCard(root, orgUrl, flowId, data, g, actions)));
+}
+
+function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, g: ConnectorGroup, actions: ToolActions): HTMLElement {
+  const opts = data.options.get(g.apiName);
+  const known = new Map((Array.isArray(opts) ? opts : []).map((r) => [r.logicalName, r]));
+
+  const rows = g.refs.map((r) => {
+    const info = r.logicalName ? known.get(r.logicalName) : undefined;
+    const meta = [
+      info?.displayName && info.displayName !== r.logicalName ? info.displayName : null,
+      info?.owner ? `owner ${info.owner}` : null,
+      `${r.uses} step${r.uses === 1 ? "" : "s"}`,
+    ].filter(Boolean);
+    const badge = !info && Array.isArray(opts) ? "Not found" : g.duplicate ? "Duplicate" : "OK";
+    return h(
+      "div",
+      { class: "cr-row" },
+      h("div", { class: "cr-text" }, h("code", {}, r.logicalName ?? "(no reference)"), h("span", { class: "muted" }, meta.join(" · "))),
+      h("span", { class: `cr-badge cr-${badge.replace(" ", "-").toLowerCase()}` }, badge),
+    );
+  });
+
+  const card = h(
+    "section",
+    { class: "card cr-card" },
+    h("div", { class: "group-head" }, h("h2", { class: "group-title" }, connectorLabel(g.apiName)), h("span", { class: "group-note" }, g.apiName)),
+    ...rows,
+  );
+
+  if (opts instanceof Error) {
+    card.append(h("p", { class: "note error" }, `Could not list references for this connector: ${opts.message}`));
+    return card;
+  }
+  if (!opts || opts.length === 0) {
+    card.append(h("p", { class: "muted" }, "No connection references for this connector in this environment."));
+    return card;
+  }
+
+  const current = g.refs.map((r) => r.logicalName).filter((x): x is string => !!x);
+  const select = h("select", { "aria-label": `Reference for all ${connectorLabel(g.apiName)} steps` });
+  const def = preferred(opts, current);
+  for (const r of opts) {
+    const label = `${r.displayName}${r.owner ? ` · ${r.owner}` : ""}${r.connectionId ? "" : " · no connection yet"}`;
+    const o = h("option", { value: r.logicalName }, label);
+    if (r.logicalName === def) o.selected = true;
+    select.append(o);
+  }
+  const summary = h("p", { class: "muted cr-summary" });
+  const apply = button("Apply and save", () => void run(), "btn primary");
+
+  const plan = () => repoint(data.flow.json, g.apiName, select.value);
+  const describe = () => {
+    const p = plan();
+    const changed = p.json !== JSON.stringify(JSON.parse(data.flow.json), null, 2);
+    apply.disabled = !changed;
+    if (!changed) return (summary.textContent = "Already uses this reference. Nothing to change.");
+    const parts = [`All ${connectorLabel(g.apiName)} steps will use ${select.value}`];
+    if (p.moved) parts.push(`${p.moved} step${p.moved === 1 ? "" : "s"} move`);
+    if (p.removed.length) parts.push(`removes ${p.removed.join(", ")} from the flow`);
+    summary.textContent = parts.join(" · ") + ".";
+  };
+  select.addEventListener("change", describe);
+  describe();
+
+  const run = async (force = false) => {
+    const p = plan();
+    const live = data.flow.state === 1 ? " The flow is turned on." : "";
+    if (!force && !confirm(`${summary.textContent}${live}\n\nSave this change to "${data.flow.name}"?`)) return;
+    apply.disabled = true;
+    apply.textContent = "Saving…";
+    try {
+      await addBackup(orgUrl, data.flow.workflowId, { savedAt: new Date().toISOString(), name: data.flow.name, json: data.flow.json });
+      await saveFlow(orgUrl, data.flow.workflowId, p.json, data.flow.modifiedOn, force);
+      actions.toast(`Saved. ${connectorLabel(g.apiName)} steps now use ${select.value}.`);
+      await load(root, orgUrl, flowId, actions);
+    } catch (err) {
+      apply.textContent = "Apply and save";
+      apply.disabled = false;
+      if (err instanceof SaveConflict) {
+        if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
+        return;
+      }
+      actions.toast(`Not saved: ${(err as Error).message}`);
+    }
+  };
+
+  card.append(h("label", { class: "field" }, h("span", { class: "field-label" }, `Use for all ${connectorLabel(g.apiName)} steps`), select), summary, h("div", { class: "actions" }, apply));
+  return card;
+}

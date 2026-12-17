@@ -8,6 +8,7 @@ import { parsePage, webApiUrlFor, type PageContext } from "../shared/page";
 import { h } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
+import { mountConnectionRefs } from "./views/connection-refs";
 import { mountFlowEditorView, unmountFlowEditor } from "./views/flow-editor-view";
 import {
   GROUP_TITLES,
@@ -194,11 +195,7 @@ function renderTiles(container: HTMLElement): void {
 
 const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }> = {
   "flow-editor": { label: "Flow editor", group: "power-automate", next: "" },
-  "connection-refs": {
-    label: "Connection references",
-    group: "power-automate",
-    next: "Next: list the connection references this flow uses, flag duplicates, and merge or repoint them.",
-  },
+  "connection-refs": { label: "Connection references", group: "power-automate", next: "" },
   "api-viewer": { label: "API viewer", group: "dataverse", next: "" },
 };
 
@@ -209,6 +206,10 @@ function renderView(view: ViewId): void {
 
   if (view === "api-viewer") {
     mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
+  if (view === "connection-refs") {
+    mountConnectionRefs(bodyEl, situation, actions, () => void refresh());
     return;
   }
   if (view === "flow-editor") {
