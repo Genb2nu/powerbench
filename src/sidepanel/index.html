@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Powerbench</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Powerbench</h1>
+      <p id="context" class="muted">Looking for an open flow...</p>
+    </header>
+    <nav role="tablist">
+      <button role="tab" data-tab="editor" aria-selected="true">Editor</button>
+      <button role="tab" data-tab="connections" aria-selected="false">Connections</button>
+      <button role="tab" data-tab="api" aria-selected="false">API viewer</button>
+    </nav>
+    <main>
+      <section data-panel="editor">
+        <p>The flow JSON editor will appear here.</p>
+        <p class="muted">Next: Monaco editor, folding, outline, load and save.</p>
+      </section>
+      <section data-panel="connections" hidden>
+        <p>Connection references used by this flow will appear here.</p>
+        <p class="muted">Solution flows only.</p>
+      </section>
+      <section data-panel="api" hidden>
+        <p>Pick a solution and a table to get its Web API URL and records.</p>
+      </section>
+    </main>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Powerbench",
+  "short_name": "Powerbench",
+  "version": "0.1.0",
+  "description": "Tools for Power Platform makers and developers: flow JSON editor, connection reference cleanup, and a solution-based Dataverse API viewer.",
+  "minimum_chrome_version": "116",
+  "action": { "default_title": "Open Powerbench" },
+  "side_panel": { "default_path": "sidepanel/index.html" },
+  "background": { "service_worker": "background/service-worker.js", "type": "module" },
+  "permissions": ["sidePanel", "storage", "tabs"],
+  "host_permissions": [
+    "https://make.powerautomate.com/*",
+    "https://*.dynamics.com/*",
+    "https://*.api.flow.microsoft.com/*",
+    "https://api.flow.microsoft.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://make.powerautomate.com/*"],
+      "js": ["content/designer.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
