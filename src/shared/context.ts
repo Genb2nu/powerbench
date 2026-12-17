@@ -1,3 +1,4 @@
+import { isPowerAutomateHost } from "./page";
 // What the extension knows about the page the user is on.
 
 export type FlowContext = {
@@ -18,7 +19,7 @@ const SOLUTION_RE = new RegExp(`/solutions/(${GUID})`);
 /** Reads environment, flow and solution IDs from a Power Automate URL. */
 export function parseFlowUrl(url: string): FlowContext | null {
   const u = new URL(url);
-  if (u.hostname !== "make.powerautomate.com") return null;
+  if (!isPowerAutomateHost(u.hostname)) return null;
   const env = ENV_RE.exec(u.pathname)?.[1];
   const flow = FLOW_RE.exec(u.pathname)?.[1];
   if (!env || !flow) return null;

@@ -11,13 +11,21 @@
   "permissions": ["sidePanel", "storage", "tabs", "scripting"],
   "host_permissions": [
     "https://make.powerautomate.com/*",
+    "https://make.preview.powerautomate.com/*",
+    "https://make.gov.powerautomate.us/*",
+    "https://make.high.powerautomate.us/*",
     "https://*.dynamics.com/*",
     "https://*.api.flow.microsoft.com/*",
     "https://api.flow.microsoft.com/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://make.powerautomate.com/*"],
+      "matches": [
+        "https://make.powerautomate.com/*",
+        "https://make.preview.powerautomate.com/*",
+        "https://make.gov.powerautomate.us/*",
+        "https://make.high.powerautomate.us/*"
+      ],
       "js": ["content/designer.js"],
       "run_at": "document_idle"
     }

@@ -72,3 +72,22 @@ test("other sites and bad input", () => {
   assert.equal(parsePage(undefined).kind, "other");
   assert.equal(parsePage("https://evil.dynamics.com.example.com/main.aspx?pagetype=entitylist&etn=a").kind, "other");
 });
+
+test("flow on the preview (early release) host", () => {
+  const p = parsePage(
+    `https://make.preview.powerautomate.com/environments/${ENV}/solutions/${SOL}/flows/${FLOW}/?utm_source=solution_explorer`,
+  );
+  assert.equal(p.kind, "flow");
+  if (p.kind === "flow") {
+    assert.equal(p.flowId, FLOW.toLowerCase());
+    assert.equal(p.solutionId, SOL.toLowerCase());
+  }
+});
+
+test("Power Apps preview host is a Power Apps page", () => {
+  assert.equal(parsePage(`https://make.preview.powerapps.com/environments/${ENV}/solutions`).kind, "power-apps");
+});
+
+test("look-alike hosts are not Power Platform pages", () => {
+  assert.equal(parsePage(`https://make.powerautomate.com.evil.example/environments/${ENV}/flows/${FLOW}`).kind, "other");
+});
