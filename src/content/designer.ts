@@ -3,6 +3,10 @@
 import { parseFlowUrl } from "../shared/context";
 import type { Message } from "../shared/messages";
 
+// The side panel reads the page's Dataverse address from its request list
+// (see shared/discover.ts); the default list holds only 250 entries, too few for the designer.
+performance.setResourceTimingBufferSize(5000);
+
 let lastUrl = "";
 
 function report(): void {
