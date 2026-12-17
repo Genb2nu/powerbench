@@ -125,9 +125,11 @@ function draw(): void {
 
 function targetPicker(st: State): HTMLElement {
   const select = h("select", { "aria-label": "Target environment" });
-  select.append(h("option", { value: "" }, st.orgs.length ? "Choose the target environment" : "No other environments known yet"));
+  select.append(h("option", { value: "" }, st.orgs.length ? "Choose the target environment" : "No other environments known yet: reload the Power Automate tab"));
   for (const o of st.orgs) {
-    const opt = h("option", { value: o.orgUrl }, new URL(o.orgUrl).hostname);
+    const host = new URL(o.orgUrl).hostname;
+    const text = o.displayName ? `${o.displayName}${o.sku ? ` (${o.sku})` : ""} · ${host}` : host;
+    const opt = h("option", { value: o.orgUrl }, text);
     if (st.target && !(st.target instanceof Error) && st.target !== "loading" && st.target.org.orgUrl === o.orgUrl) opt.selected = true;
     select.append(opt);
   }

@@ -1,3 +1,4 @@
+import { getDiscoveredEnvironments } from "./env-list";
 // Remembers the Dataverse URL for each environment, as the proposal describes:
 // learned when the user visits the environment, or picked/pasted by the user.
 
@@ -22,15 +23,22 @@ export async function setEnvironmentUrl(environmentId: string, orgUrl: string): 
 
 const EXTRA_KEY = "otherOrgUrls";
 
-export type KnownOrg = { orgUrl: string; environmentId?: string };
+export type KnownOrg = { orgUrl: string; environmentId?: string; displayName?: string; sku?: string };
 
 /** Every Dataverse address Powerbench knows: per environment, plus ones typed in for copying. */
 export async function getKnownOrgs(): Promise<KnownOrg[]> {
   const map = await getEnvironmentUrls();
   const extra = ((await chrome.storage.local.get(EXTRA_KEY))[EXTRA_KEY] as string[] | undefined) ?? [];
   const out: KnownOrg[] = Object.entries(map).map(([environmentId, orgUrl]) => ({ orgUrl, environmentId }));
+  for (const env of await getDiscoveredEnvironments()) {
+    if (!env.orgUrl) continue; // no Dataverse database: nothing to copy a solution flow into
+    const same = out.find((o) => o.orgUrl === env.orgUrl);
+    if (same) Object.assign(same, { environmentId: env.environmentId, displayName: env.displayName, sku: env.sku });
+    else out.push({ orgUrl: env.orgUrl, environmentId: env.environmentId, displayName: env.displayName, sku: env.sku });
+  }
   for (const url of extra) if (!out.some((o) => o.orgUrl === url)) out.push({ orgUrl: url });
-  return out.sort((a, b) => a.orgUrl.localeCompare(b.orgUrl));
+  const label = (o: KnownOrg) => (o.displayName ?? new URL(o.orgUrl).hostname).toLowerCase();
+  return out.sort((a, b) => label(a).localeCompare(label(b)));
 }
 
 /** Remembers a Dataverse address typed in without an environment ID. */
