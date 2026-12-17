@@ -14,9 +14,9 @@ import {
   type Solution,
   type TableInfo,
 } from "../../shared/dataverse/client";
-import { setEnvironmentUrl } from "../../shared/environments";
 import { button, h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
+import { orgForm } from "./org-form";
 
 const ALL = "";
 const MAX_LISTED = 300;
@@ -50,7 +50,7 @@ export function mountApiViewer(body: HTMLElement, host: ApiViewerHost): void {
   const { orgUrl, environmentId } = host.situation;
   if (!orgUrl) {
     root = null;
-    body.replaceChildren(orgForm(environmentId, host));
+    body.replaceChildren(orgForm(environmentId, host.orgSaved));
     return;
   }
   if (state?.orgUrl === orgUrl && root && body.contains(root)) return;
@@ -271,35 +271,4 @@ function results(s: State): HTMLElement {
   table.append(tbody);
   wrap.append(h("div", { class: "table-scroll" }, table));
   return wrap;
-}
-
-// ---------- no org URL yet ----------
-
-function orgForm(environmentId: string | undefined, host: ApiViewerHost): HTMLElement {
-  const input = h("input", { type: "url", placeholder: "https://yourorg.crm.dynamics.com", "aria-label": "Dataverse URL" });
-  const error = h("p", { class: "note error" });
-  error.hidden = true;
-  const save = async () => {
-    if (!environmentId) return;
-    try {
-      await setEnvironmentUrl(environmentId, input.value.trim());
-      host.orgSaved();
-    } catch (err) {
-      error.textContent = (err as Error).message;
-      error.hidden = false;
-    }
-  };
-  input.addEventListener("keydown", (e) => e.key === "Enter" && void save());
-  return h(
-    "div",
-    { class: "view" },
-    h(
-      "p",
-      {},
-      "Powerbench needs this environment's Dataverse address once. Find it in the admin center under the environment's Environment URL, or open the API viewer from a model-driven app page, where the address is read from the page.",
-    ),
-    h("label", { class: "field" }, h("span", { class: "field-label" }, "Dataverse URL"), input),
-    error,
-    h("div", { class: "actions" }, button("Save", () => void save(), "btn primary")),
-  );
 }

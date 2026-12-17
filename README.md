@@ -13,7 +13,8 @@ v1 scope (see the proposal doc):
 - **Home launcher** (done): the side panel opens on a Home page of tool tiles grouped by product (Power Automate, Power Apps, Dataverse, Environment). The group for the page you are on comes first. Tools that need another page are dashed; clicking one says which page it needs. Each tool opens across the whole panel with a **Home** button to come back. Ctrl K searches tools; Esc goes back.
 - Quick tools that work now: run history, copy flow ID, open in solution, maker portal, copy app ID, solutions, copy env URL, admin center, copy env ID, and **Open in Web API** (record → `entityset(id)`, system view → `?savedQuery=`, personal view → `?userQuery=`).
 - **API viewer** (done): pick a solution (or all tables), filter and pick a table, and see its display, logical, entity set, primary ID and primary name (click any to copy). The Web API URL is ready to copy, open in a new tab, or edit and run, with records shown in a table (formatted values where Dataverse sends them). Requests run inside an open tab of the same org when there is one, otherwise straight from the extension with your cookies. If the environment's Dataverse address isn't known yet, the viewer asks for it once.
-- Flow editor and Connection references open as placeholders until their own pull requests.
+- **Flow editor** (read-only for now): loads the whole flow from Dataverse (`workflow.clientdata`: connection references, definition, schema version) into Monaco, with folding, sticky parent headers, and an outline of triggers and actions (If branches and Switch cases included) that follows the cursor. Copy whole flow, Copy action (the action under the cursor, as `{ "Name": {...} }`), Collapse all, Expand all, and Maximize (opens the same editor full width in its own tab). Monaco is a separate bundle loaded only when the editor opens. Saving, My flows (Flow API) and designer sync come next.
+- Connection references opens as a placeholder until its own pull request.
 
 ## Develop
 
@@ -39,7 +40,9 @@ src/sidepanel/icons.ts          Powerbench's own line icons
 src/shared/page.ts              Works out the page kind (flow, Power Apps, model-driven record/view) from the URL
 src/shared/context.ts           Parses environment, flow and solution IDs from the URL (content script)
 src/shared/dataverse/           Read-only Dataverse client (solutions, tables, records) and entity set lookup
-src/sidepanel/views/            Full-panel tool views (API viewer)
+src/sidepanel/views/            Full-panel tool views (API viewer, Flow editor mount, org address form)
+src/editor/                     Flow editor (Monaco) bundle and the full-width editor tab
+src/shared/flow/                Flow loading (Dataverse) and the action outline
 src/shared/environments.ts      Remembers each environment's Dataverse URL
 src/shared/data/                FlowSource interface + Dataverse and Flow API adapters (stubs)
 test/                           Unit tests for page parsing and the launcher
