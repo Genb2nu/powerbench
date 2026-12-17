@@ -1,34 +1,301 @@
-// Side panel: three tabs, plus a line showing which flow is open.
-import type { FlowContext } from "../shared/context";
-import type { FlowContextResponse, Message } from "../shared/messages";
+// Side panel: a context-aware Home launcher. Each tool opens across the whole
+// panel with a "Home" button to come back. Tools that need another page are greyed
+// out, and clicking one says which page it needs.
 
-const contextEl = document.getElementById("context")!;
+import { entitySetName } from "../shared/dataverse/entity-set";
+import { getEnvironmentUrls } from "../shared/environments";
+import { parsePage, webApiUrlFor, type PageContext } from "../shared/page";
+import { icon, type IconName } from "./icons";
+import {
+  GROUP_TITLES,
+  TOOLS,
+  launcherGroups,
+  primaryGroup,
+  situationFrom,
+  type GroupId,
+  type Situation,
+  type Tool,
+  type ToolActions,
+  type ViewId,
+} from "./tools";
 
-function showContext(ctx: FlowContext | null): void {
-  if (!ctx) {
-    contextEl.textContent = "Open a flow in Power Automate to start.";
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const envEl = $("env");
+const pageEl = $("page");
+const toolbarEl = $("toolbar");
+const backEl = $<HTMLButtonElement>("back");
+const toolNameEl = $("tool-name");
+const toolGroupEl = $("tool-group");
+const bodyEl = $("body");
+const toastEl = $("toast");
+
+type Route = { name: "home" } | { name: "view"; view: ViewId };
+
+let situation: Situation = situationFrom({ kind: "other", url: "" }, {});
+let pageTitle = "";
+let route: Route = { name: "home" };
+let query = "";
+
+/** Tiny element helper. */
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<Record<string, string>> = {},
+  ...children: (Node | string | null | undefined)[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) if (v !== undefined) el.setAttribute(k, v);
+  for (const c of children) if (c != null) el.append(c);
+  return el;
+}
+
+// ---------- actions shared by every tool ----------
+
+let toastTimer: number | undefined;
+function toast(message: string): void {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toastEl.hidden = true), 2200);
+}
+
+const actions: ToolActions = {
+  openView: (view) => {
+    route = { name: "view", view };
+    render();
+  },
+  openTab: (url) => void chrome.tabs.create({ url }),
+  copy: (text, message) => {
+    navigator.clipboard.writeText(text).then(
+      () => toast(message),
+      () => toast("Could not copy. Click inside the panel and try again."),
+    );
+  },
+  toast,
+};
+
+async function openInWebApi(s: Situation): Promise<void> {
+  if (s.page.kind !== "model-app" || s.tabId === undefined) return;
+  const { orgUrl, page } = s.page;
+  if (page.type === "other") return;
+  try {
+    const set = await entitySetName(s.tabId, orgUrl, page.table);
+    const url = webApiUrlFor(orgUrl, page, set);
+    if (url) actions.openTab(url);
+  } catch (err) {
+    toast(`Could not open the Web API URL: ${(err as Error).message}`);
+  }
+}
+
+function runTool(tool: Tool): void {
+  const availability = tool.availability(situation);
+  if (availability.state === "needs-page") return toast(availability.need);
+  if (availability.state === "later") return toast("Planned for a later version.");
+  if (tool.id === "open-in-web-api") return void openInWebApi(situation);
+  void tool.run(situation, actions);
+}
+
+// ---------- header ----------
+
+function describePage(page: PageContext): { icon: IconName; title: string; sub: string } {
+  const title = pageTitle || "This tab";
+  switch (page.kind) {
+    case "flow":
+      return { icon: "flow", title, sub: page.solutionId ? "Solution flow" : "Flow" };
+    case "power-automate":
+      return { icon: "flow", title: "Power Automate", sub: page.solutionId ? "Solution" : "Maker portal" };
+    case "power-apps":
+      return { icon: "grid", title, sub: page.appId ? "Canvas app · Power Apps Studio" : "Power Apps" };
+    case "model-app": {
+      const p = page.page;
+      const sub =
+        p.type === "record"
+          ? `Model-driven app · ${p.table} record`
+          : p.type === "view"
+            ? `Model-driven app · ${p.table} ${p.personal ? "personal" : "system"} view`
+            : p.type === "list"
+              ? `Model-driven app · ${p.table} list`
+              : "Model-driven app";
+      return { icon: "page", title, sub };
+    }
+    default:
+      return { icon: "page", title: "Not a Power Platform page", sub: "Open Power Automate, Power Apps or a model-driven app" };
+  }
+}
+
+function renderHeader(): void {
+  const d = describePage(situation.page);
+  pageEl.replaceChildren(
+    icon(d.icon, 16),
+    h("div", { class: "text" }, h("span", { class: "title", title: d.title }, d.title), h("span", { class: "sub" }, d.sub)),
+  );
+  envEl.textContent = situation.orgUrl
+    ? new URL(situation.orgUrl).hostname
+    : situation.environmentId
+      ? situation.environmentId
+      : "";
+  envEl.title = envEl.textContent;
+}
+
+// ---------- home ----------
+
+function groupNote(id: GroupId, allUnavailable: boolean): string {
+  if (allUnavailable) return "needs a different page";
+  if (id === primaryGroup(situation.page)) return "this page";
+  return "";
+}
+
+function renderHome(focusSearch = false): void {
+  const input = h("input", { type: "search", placeholder: "Search tools", "aria-label": "Search tools" });
+  input.value = query;
+  input.addEventListener("input", () => {
+    query = input.value;
+    renderTiles(list);
+  });
+  const search = h("label", { class: "search" }, icon("search", 15), input, h("span", { class: "kbd" }, "Ctrl K"));
+  const list = h("div", { class: "group-list" });
+  list.style.display = "contents";
+  bodyEl.replaceChildren(search, list);
+  renderTiles(list);
+  if (focusSearch) {
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
+
+function renderTiles(container: HTMLElement): void {
+  const groups = launcherGroups(situation, query);
+  if (groups.length === 0) {
+    container.replaceChildren(h("p", { class: "empty" }, `No tools match "${query}".`));
     return;
   }
-  const kind = ctx.solutionId ? "solution flow" : "flow (solution or My flows, not yet known)";
-  contextEl.textContent = `Open ${kind} ${ctx.flowId.slice(0, 8)}... in environment ${ctx.environmentId}`;
-}
-
-for (const tab of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
-  tab.addEventListener("click", () => {
-    for (const t of document.querySelectorAll<HTMLButtonElement>("[role=tab]")) {
-      t.setAttribute("aria-selected", String(t === tab));
-    }
-    for (const panel of document.querySelectorAll<HTMLElement>("[data-panel]")) {
-      panel.hidden = panel.dataset.panel !== tab.dataset.tab;
-    }
+  const sections = groups.map((g) => {
+    const allUnavailable = g.tools.every((t) => t.availability.state !== "ready");
+    const note = groupNote(g.id, allUnavailable);
+    const tiles = g.tools.map(({ tool, availability }) => {
+      const label =
+        availability.state === "ready"
+          ? tool.description
+          : availability.state === "later"
+            ? `${tool.label}: planned for a later version`
+            : `${tool.label}: ${availability.need}`;
+      const btn = h(
+        "button",
+        { class: "tile", type: "button", "data-state": availability.state, title: label, "aria-label": label },
+        icon(tool.icon, 20),
+        h("span", {}, tool.label),
+      );
+      btn.addEventListener("click", () => runTool(tool));
+      return btn;
+    });
+    return h(
+      "section",
+      { class: "group", "aria-label": g.title },
+      h("div", { class: "group-head" }, h("h2", { class: "group-title" }, g.title), note ? h("span", { class: "group-note" }, note) : null),
+      h("div", { class: "tiles" }, ...tiles),
+    );
   });
+  const hint = h("p", { class: "hint" }, "Dashed tools need a different page. Click one to see which page it needs.");
+  container.replaceChildren(...sections, hint);
 }
 
-chrome.runtime.onMessage.addListener((message: Message) => {
-  if (message.type === "flow-context") showContext(message.context);
+// ---------- tool views ----------
+// The Flow editor, Connection references and API viewer arrive in the next pull requests.
+
+const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }> = {
+  "flow-editor": {
+    label: "Flow editor",
+    group: "power-automate",
+    next: "Next: load the whole flow JSON (definition and connection references) into an editor with folding, an outline, Copy whole flow and Maximize.",
+  },
+  "connection-refs": {
+    label: "Connection references",
+    group: "power-automate",
+    next: "Next: list the connection references this flow uses, flag duplicates, and merge or repoint them.",
+  },
+  "api-viewer": {
+    label: "API viewer",
+    group: "dataverse",
+    next: "Next: pick a solution and a table to get its logical name, entity set name and Web API URL, then browse records.",
+  },
+};
+
+function renderView(view: ViewId): void {
+  const info = VIEW_INFO[view];
+  toolNameEl.textContent = info.label;
+  toolGroupEl.textContent = GROUP_TITLES[info.group];
+
+  const tool = TOOLS.find((t) => t.id === view);
+  const availability = tool?.availability(situation);
+  const rows: [string, string | undefined][] = [
+    ["Environment", situation.environmentId],
+    ["Dataverse", situation.orgUrl],
+    ["Flow", situation.page.kind === "flow" ? situation.page.flowId : undefined],
+    ["Solution", "solutionId" in situation.page ? situation.page.solutionId : undefined],
+  ];
+  const kv = h("dl", { class: "kv" });
+  for (const [k, v] of rows) if (v) kv.append(h("dt", {}, k), h("dd", {}, v));
+
+  bodyEl.replaceChildren(
+    h(
+      "div",
+      { class: "view" },
+      availability && availability.state === "needs-page" ? h("p", { class: "note" }, availability.need) : null,
+      kv.childElementCount ? kv : null,
+      h("p", { class: "note" }, info.next),
+    ),
+  );
+}
+
+// ---------- routing ----------
+
+function render(focusSearch = false): void {
+  // Re-rendering replaces the search box, so keep the cursor in it if it was there.
+  const searching = document.activeElement instanceof HTMLInputElement && document.activeElement.type === "search";
+  focusSearch ||= searching;
+  renderHeader();
+  const inView = route.name === "view";
+  toolbarEl.hidden = !inView;
+  if (route.name === "view") renderView(route.view);
+  else renderHome(focusSearch);
+}
+
+backEl.append(icon("back", 14), "Home");
+backEl.addEventListener("click", () => {
+  route = { name: "home" };
+  render();
 });
 
-chrome.runtime
-  .sendMessage({ type: "get-flow-context" } satisfies Message)
-  .then((res: FlowContextResponse) => showContext(res.context))
-  .catch(() => showContext(null));
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    route = { name: "home" };
+    render(true);
+  } else if (e.key === "Escape" && route.name === "view") {
+    route = { name: "home" };
+    render();
+  }
+});
+
+// ---------- follow the active tab ----------
+
+let windowId: number | undefined;
+
+async function refresh(): Promise<void> {
+  const [tab] = await chrome.tabs.query({ active: true, windowId: windowId ?? chrome.windows.WINDOW_ID_CURRENT });
+  const page = parsePage(tab?.url);
+  pageTitle = tab?.title ?? "";
+  situation = situationFrom(page, await getEnvironmentUrls(), tab?.id);
+  // Keep a tool open while the user stays on the same kind of page; a search in progress stays too.
+  render();
+}
+
+chrome.windows.getCurrent().then((w) => {
+  windowId = w.id;
+  void refresh();
+});
+chrome.tabs.onActivated.addListener((info) => {
+  if (info.windowId === windowId) void refresh();
+});
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (tab.active && tab.windowId === windowId && (change.url || change.title || change.status === "complete")) void refresh();
+});

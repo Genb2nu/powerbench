@@ -10,7 +10,9 @@ v1 scope (see the proposal doc):
 
 ## Status
 
-Shell only: side panel with three empty tabs, a service worker, and a content script that detects which flow is open. No feature is built yet.
+- **Home launcher** (done): the side panel opens on a Home page of tool tiles grouped by product (Power Automate, Power Apps, Dataverse, Environment). The group for the page you are on comes first. Tools that need another page are dashed; clicking one says which page it needs. Each tool opens across the whole panel with a **Home** button to come back. Ctrl K searches tools; Esc goes back.
+- Quick tools that work now: run history, copy flow ID, open in solution, maker portal, copy app ID, solutions, copy env URL, admin center, copy env ID, and **Open in Web API** (record → `entityset(id)`, system view → `?savedQuery=`, personal view → `?userQuery=`).
+- Flow editor, Connection references and API viewer open as placeholders until their own pull requests.
 
 ## Develop
 
@@ -19,6 +21,7 @@ npm install
 npm run build      # outputs dist/
 npm run watch      # rebuilds on change
 npm run typecheck
+npm test           # unit tests (Node test runner)
 ```
 
 Load it: open `chrome://extensions` (or `edge://extensions`), turn on Developer mode, choose **Load unpacked**, and pick the `dist` folder. Click the toolbar icon to open the side panel.
@@ -29,8 +32,13 @@ Load it: open `chrome://extensions` (or `edge://extensions`), turn on Developer 
 static/manifest.json            Manifest V3
 src/background/service-worker.ts  Opens the side panel, tracks the open flow, will own API calls
 src/content/designer.ts         Runs on make.powerautomate.com, reports the open flow
-src/sidepanel/                  Side panel UI (Editor, Connections, API viewer)
-src/shared/context.ts           Parses environment, flow and solution IDs from the URL
+src/sidepanel/main.ts           Side panel: header, Home launcher, tool views, follows the active tab
+src/sidepanel/tools.ts          Tool registry: group, icon, which page each tool needs, what it does
+src/sidepanel/icons.ts          Powerbench's own line icons
+src/shared/page.ts              Works out the page kind (flow, Power Apps, model-driven record/view) from the URL
+src/shared/context.ts           Parses environment, flow and solution IDs from the URL (content script)
+src/shared/dataverse/           Dataverse calls made inside the org's own tab (entity set lookup)
 src/shared/environments.ts      Remembers each environment's Dataverse URL
 src/shared/data/                FlowSource interface + Dataverse and Flow API adapters (stubs)
+test/                           Unit tests for page parsing and the launcher
 ```
