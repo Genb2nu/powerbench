@@ -37,6 +37,9 @@ export type FlowEditorOptions = {
   openConnRefs?: () => void;
 };
 
+/** Whether the outline panel is shown, remembered across flows. */
+const OUTLINE_KEY = "editorOutlineShown";
+
 /** dirty: the editor holds changes that are not saved to the flow. */
 export type Handle = { dispose(): void; dirty(): boolean };
 
@@ -229,28 +232,44 @@ function render(
   };
 
   // Main actions first, then the everyday editing helpers.
+  // One row: outline toggle, the main actions, then everything else under More.
+  const outlineBtn = btn("Outline", () => setOutline(!outlineShown), "btn fe-toggle");
+  outlineBtn.title = "Show or hide the list of triggers and actions";
   const toolbar = h("div", "actions fe-toolbar");
-  toolbar.append(saveBtn, btn("Validate", validate), btn("Export JSON", exportJson));
+  toolbar.append(outlineBtn, saveBtn, btn("Validate", validate), btn("Export JSON", exportJson));
   if (opts.openConnRefs) toolbar.append(btn("Connection references", opts.openConnRefs));
   if (opts.openCopy) toolbar.append(btn("Copy to environment…", opts.openCopy));
 
-  const tools = h("div", "actions fe-toolbar fe-tools");
-  tools.append(
+  const more = h("details", "fe-more");
+  const moreList = h("div", "fe-more-list");
+  const item = (label: string, run: () => void) => btn(label, () => {
+    more.open = false;
+    run();
+  }, "fe-more-item");
+  moreList.append(
     revertBtn,
-    btn("Copy whole flow", () => opts.copy(text(), "Copied the whole flow: definition and connection references")),
-    btn("Copy action", copyAction),
-    btn("Collapse all", () => void editor.getAction("editor.foldAll")?.run()),
-    btn("Expand all", () => void editor.getAction("editor.unfoldAll")?.run()),
+    item("Copy whole flow", () => opts.copy(text(), "Copied the whole flow: definition and connection references")),
+    item("Copy action", copyAction),
+    item("Collapse all", () => void editor.getAction("editor.foldAll")?.run()),
+    item("Expand all", () => void editor.getAction("editor.unfoldAll")?.run()),
   );
+  revertBtn.className = "fe-more-item";
+  revertBtn.addEventListener("click", () => (more.open = false));
   if (!opts.maximized) {
-    tools.append(
-      btn("Maximize", () => {
+    moreList.append(
+      item("Maximize", () => {
         const q = new URLSearchParams({ org: opts.orgUrl, env: opts.environmentId, flow: opts.flowId });
         opts.openTab(chrome.runtime.getURL(`editor/index.html?${q}`));
       }),
     );
   }
-  tools.append(backupsSel);
+  moreList.append(backupsSel);
+  more.append(h("summary", "btn", "More"), moreList);
+  toolbar.append(more);
+  // Close the menu when clicking elsewhere.
+  document.addEventListener("click", (e) => {
+    if (more.open && !more.contains(e.target as Node)) more.open = false;
+  });
 
   // ----- problems: listed under the toolbar and marked in the editor -----
   const problemsEl = h("div", "fe-problems");
@@ -290,7 +309,7 @@ function render(
   const list = h("div", "fe-outline");
   list.setAttribute("role", "tree");
   list.setAttribute("aria-label", "Flow outline");
-  const summary = h("summary");
+  const summary = h("div", "fe-outline-head");
   let rows = new Map<OutlineItem, HTMLButtonElement>();
   let active: HTMLButtonElement | undefined;
 
@@ -354,14 +373,24 @@ function render(
   // Ctrl+S saves.
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void save(false));
 
-  const outlineWrap = h("details", "fe-outline-wrap");
-  outlineWrap.open = true;
+  const outlineWrap = h("div", "fe-outline-wrap");
   outlineWrap.append(summary, list);
+  // Hidden by default so the JSON gets the whole width; the choice is remembered.
+  let outlineShown = false;
+  function setOutline(show: boolean, save = true) {
+    outlineShown = show;
+    outlineWrap.hidden = !show;
+    outlineBtn.setAttribute("aria-pressed", String(show));
+    if (show) syncActive();
+    if (save) void chrome.storage.local.set({ [OUTLINE_KEY]: show });
+  }
+  setOutline(false, false);
+  void chrome.storage.local.get(OUTLINE_KEY).then((v) => setOutline(v[OUTLINE_KEY] === true, false));
   drawOutline();
 
   const split = h("div", "fe-split");
   split.append(outlineWrap, host);
-  root.replaceChildren(meta, toolbar, tools, problemsEl, split);
+  root.replaceChildren(meta, toolbar, problemsEl, split);
   syncDirty();
   void refreshBackups();
   return { editor, isDirty: () => text() !== saved };
