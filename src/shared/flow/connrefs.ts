@@ -9,6 +9,8 @@ export type FlowRef = {
   key: string;
   /** The Dataverse connection reference it points at, e.g. "cr_dataverse_svc". */
   logicalName: string | null;
+  /** The connection it uses directly, when it isn't a reference (My flows), e.g. "shared-commondataser-123…". */
+  connectionName?: string | null;
   /** Connector, e.g. "shared_commondataserviceforapps". */
   apiName: string;
   /** Number of triggers and actions that use this key. */
@@ -17,8 +19,17 @@ export type FlowRef = {
 
 /** "shared_commondataserviceforapps_1" -> "shared_commondataserviceforapps" when api.name is absent. */
 function apiNameOf(key: string, ref: Json): string {
-  const fromApi = typeof ref?.api?.name === "string" ? ref.api.name : null;
-  return fromApi ?? key.replace(/_\d+$/, "");
+  if (typeof ref?.api?.name === "string") return ref.api.name;
+  // Power Automate API shape (My flows): { id: "/providers/Microsoft.PowerApps/apis/shared_x", ... }
+  const id = typeof ref?.id === "string" ? ref.id : typeof ref?.apiId === "string" ? ref.apiId : "";
+  const fromId = /\/apis\/([^/]+)$/i.exec(id)?.[1];
+  return fromId ?? key.replace(/[_-]\d+$/, "");
+}
+
+/** The reference's logical name, in solution format (connection.connectionReferenceLogicalName) or the API's (top level). */
+function logicalNameOf(ref: Json): string | null {
+  const n = ref?.connection?.connectionReferenceLogicalName ?? ref?.connectionReferenceLogicalName;
+  return typeof n === "string" && n ? n : null;
 }
 
 /** Legacy ApiConnection steps name the key inside an expression like @parameters('$connections')['key']['connectionId']. */
@@ -43,6 +54,13 @@ function hostKey(host: Json): string | null {
   return legacy?.[1] ?? null;
 }
 
+/** A connection used directly (My flows), when the entry names one and no reference. */
+function connectionNameOf(ref: Json): string | null {
+  if (logicalNameOf(ref)) return null;
+  const n = ref?.connectionName ?? ref?.connection?.name;
+  return typeof n === "string" && n ? n : null;
+}
+
 export function readRefs(json: string): FlowRef[] {
   const cd = JSON.parse(json) as Json;
   const refs = (cd.properties?.connectionReferences ?? {}) as Json;
@@ -53,14 +71,15 @@ export function readRefs(json: string): FlowRef[] {
   });
   return Object.entries(refs).map(([key, ref]) => ({
     key,
-    logicalName: typeof ref?.connection?.connectionReferenceLogicalName === "string" ? ref.connection.connectionReferenceLogicalName : null,
+    logicalName: logicalNameOf(ref),
     apiName: apiNameOf(key, ref),
     uses: uses.get(key) ?? 0,
+    ...(connectionNameOf(ref) ? { connectionName: connectionNameOf(ref) } : {}),
   }));
 }
 
 /** One Dataverse connection reference as the flow uses it: possibly under several keys. */
-export type UsedReference = { logicalName: string | null; keys: string[]; uses: number };
+export type UsedReference = { logicalName: string | null; connectionName?: string | null; keys: string[]; uses: number };
 
 export type ConnectorGroup = {
   apiName: string;
@@ -81,8 +100,9 @@ export function groupByConnector(refs: FlowRef[]): ConnectorGroup[] {
     const byName = new Map<string, UsedReference>();
     for (const r of list) {
       // A key without a reference name is its own entry; names compare case-insensitively.
-      const id = r.logicalName ? r.logicalName.toLowerCase() : `key:${r.key}`;
-      const u = byName.get(id) ?? { logicalName: r.logicalName, keys: [], uses: 0 };
+      // A plain connection (My flows) counts as one entry per connection.
+      const id = r.logicalName ? r.logicalName.toLowerCase() : r.connectionName ? `conn:${r.connectionName.toLowerCase()}` : `key:${r.key}`;
+      const u: UsedReference = byName.get(id) ?? { logicalName: r.logicalName, keys: [], uses: 0, ...(r.connectionName ? { connectionName: r.connectionName } : {}) };
       u.keys.push(r.key);
       u.uses += r.uses;
       byName.set(id, u);
@@ -128,8 +148,11 @@ export function repoint(json: string, apiName: string, targetLogicalName: string
     changed++;
     from.add(nameOf.get(k) ?? "(no reference)");
   });
-  const t = refs[targetKey];
-  t.connection = { ...(t.connection ?? {}), connectionReferenceLogicalName: targetLogicalName };
+  // Point the kept key at the target, unless it already does (keeps the API shape of My flows as it is).
+  if (!same(target.logicalName)) {
+    const t = refs[targetKey];
+    t.connection = { ...(t.connection ?? {}), connectionReferenceLogicalName: targetLogicalName };
+  }
 
   const others = new Set(group.filter((r) => r.key !== targetKey).map((r) => r.key));
   let moved = 0;
@@ -142,6 +165,42 @@ export function repoint(json: string, apiName: string, targetLogicalName: string
   });
   for (const k of others) delete refs[k];
 
+  return { json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] };
+}
+
+/**
+ * Merges every step of a connector onto one key the flow already has (and the reference or
+ * connection behind it), removing the other keys. Used where the target must be one the flow
+ * already holds: My flows, saved through the Power Automate API.
+ */
+export function mergeOntoKey(json: string, apiName: string, targetKey: string): RepointResult {
+  const group = readRefs(json).filter((r) => r.apiName === apiName);
+  const target = group.find((r) => r.key === targetKey);
+  if (!target) throw new Error(`This flow has no key ${targetKey} for ${apiName}.`);
+  if (target.logicalName) return repoint(json, apiName, target.logicalName);
+
+  const cd = JSON.parse(json) as Json;
+  const refs = cd.properties.connectionReferences as Json;
+  const label = (r: FlowRef) => r.logicalName ?? r.connectionName ?? r.key;
+  const others = new Set(group.filter((r) => r.key !== targetKey).map((r) => r.key));
+  const byKey = new Map(group.map((r) => [r.key, r]));
+  const sameAsTarget = (r: FlowRef) => !!r.connectionName && r.connectionName === target.connectionName;
+  let moved = 0;
+  let changed = 0;
+  const from = new Set<string>();
+  eachHost(cd.properties.definition, (host) => {
+    const k = hostKey(host);
+    if (!k || !others.has(k)) return;
+    moved++;
+    const r = byKey.get(k)!;
+    if (!sameAsTarget(r)) {
+      changed++;
+      from.add(label(r));
+    }
+    if (typeof host.connectionName === "string") host.connectionName = targetKey;
+    else host.connection.name = String(host.connection.name).replace(`['${k}']`, `['${targetKey}']`);
+  });
+  for (const k of others) delete refs[k];
   return { json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] };
 }
 
