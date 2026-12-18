@@ -2,13 +2,17 @@
 // Watches the portal's own environment-list responses and hands them to the
 // isolated content script (content/designer.ts), which stores them. It reads
 // response bodies only for that one kind of call and never touches tokens.
-import { ENV_LIST_URL_RE, parseEnvironmentList } from "../shared/env-list";
+//
+// The hand-over uses a private MessagePort, posted once now, at document start, before
+// the portal's own scripts run; the isolated script listens only to that port.
+import { ENV_LIST_URL_RE } from "../shared/env-list";
 
-const MESSAGE = "powerbench:environments";
+const channel = new MessageChannel();
+window.postMessage({ type: "powerbench:port" }, location.origin, [channel.port2]);
 
 function hand(json: unknown): void {
-  const envs = parseEnvironmentList(json);
-  if (envs.length) window.postMessage({ type: MESSAGE, envs }, location.origin);
+  // Raw JSON; the isolated script parses and checks it.
+  if (json && typeof json === "object") channel.port1.postMessage(json);
 }
 
 const originalFetch = window.fetch;
