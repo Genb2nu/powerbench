@@ -13,8 +13,13 @@ const LOGIN_HOST_RE = /(^|\.)login\.(microsoftonline\.com|microsoftonline\.us|li
  * and closes itself when done. False if the user closes it or it takes too long.
  */
 export async function signInTo(orgUrl: string, timeoutMs = 120_000): Promise<boolean> {
-  const origin = new URL(orgUrl).origin;
-  const tab = await chrome.tabs.create({ url: `${origin}/api/data/v9.2/WhoAmI`, active: false });
+  return signInAt(`${new URL(orgUrl).origin}/api/data/v9.2/WhoAmI`, timeoutMs);
+}
+
+/** Same for any Microsoft 365 address (SharePoint too): done when the tab lands back on its origin. */
+export async function signInAt(url: string, timeoutMs = 120_000): Promise<boolean> {
+  const origin = new URL(url).origin;
+  const tab = await chrome.tabs.create({ url, active: false });
   const tabId = tab.id!;
   return new Promise<boolean>((resolve) => {
     let done = false;

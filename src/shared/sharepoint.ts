@@ -8,9 +8,10 @@
 //   table   the workbook table ID ("{…}"), or its name, which the connector also accepts
 // What the SharePoint connector stores: dataset = site address, table = list or library GUID.
 
+import { signInAt } from "./dataverse/signin";
 export class SharePointSignIn extends Error {
   constructor(host: string) {
-    super(`Open ${host} in a tab and sign in, then try again.`);
+    super(`Powerbench couldn't sign in to ${host} by itself. Open ${host} in a tab, sign in, then try again.`);
   }
 }
 
@@ -80,6 +81,26 @@ const HEADERS = { Accept: "application/json;odata=nometadata" };
 
 /** GET a SharePoint URL: inside an open SharePoint tab when there is one, else straight with cookies. */
 export async function spGet<T>(url: string): Promise<T> {
+  try {
+    return await spGetOnce<T>(url);
+  } catch (err) {
+    // Not signed in to this SharePoint address yet: sign in quietly (single sign-on), then retry.
+    // Calls made at the same time share one sign-in; a failed one isn't retried this session.
+    if (!(err instanceof SharePointSignIn)) throw err;
+    const origin = new URL(url).origin;
+    let signing = signIns.get(origin);
+    if (!signing) {
+      signing = signInAt(`${origin}/_api/web?$select=Title`);
+      signIns.set(origin, signing);
+    }
+    if (!(await signing)) throw err;
+    return spGetOnce<T>(url);
+  }
+}
+
+const signIns = new Map<string, Promise<boolean>>();
+
+async function spGetOnce<T>(url: string): Promise<T> {
   const u = new URL(url);
   if (!/\.sharepoint\.com$/i.test(u.hostname) || u.protocol !== "https:") throw new Error("Only SharePoint addresses are read.");
   const tabId = await spTab(u.origin);
@@ -222,11 +243,52 @@ export async function rememberSite(url: string): Promise<void> {
   await chrome.storage.local.set({ [RECENT]: list });
 }
 
+export type SiteChoice = { url: string; title: string };
+
+/** Sites the user follows (the SharePoint start page's "Following"), most recently followed first. */
+export async function followedSites(origin: string): Promise<SiteChoice[]> {
+  const r = await spGet<{ value?: { Name?: string; Uri?: string; ActorType?: number }[] }>(`${origin}/_api/social.following/my/followed(types=4)`);
+  return (r.value ?? []).filter((x) => x.Uri).map((x) => ({ url: x.Uri!.replace(/\/$/, ""), title: x.Name || x.Uri! }));
+}
+
+/** Sites the user can open on a tenant (team, communication and group sites), from SharePoint search. */
+export async function allSites(origin: string): Promise<SiteChoice[]> {
+  const list = await searchSites(origin, "", 200);
+  const seen = new Set<string>();
+  return list
+    .map((x) => ({ ...x, url: x.url.replace(/\/$/, "") }))
+    .filter((x) => !/\/personal\//i.test(x.url) && !seen.has(x.url.toLowerCase()) && !!seen.add(x.url.toLowerCase()))
+    .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** The SharePoint address to list sites from: remembered, else from an open SharePoint tab. */
+export async function knownTenant(): Promise<string | undefined> {
+  const recent = await recentSites();
+  if (recent[0]) return new URL(recent[0]).origin;
+  const stored = (await chrome.storage.local.get(TENANT))[TENANT] as string | undefined;
+  if (stored) return stored;
+  const tabs = await chrome.tabs.query({ url: "https://*.sharepoint.com/*" }).catch(() => [] as chrome.tabs.Tab[]);
+  const t = tabs.find((x) => x.url && !/-my\.sharepoint\.com$/i.test(new URL(x.url).hostname));
+  return t?.url ? new URL(t.url).origin : undefined;
+}
+
+const TENANT = "spTenant";
+
+/** "contoso", "contoso.sharepoint.com" or any link on it -> https://contoso.sharepoint.com */
+export async function rememberTenant(input: string): Promise<string> {
+  const t = input.trim();
+  const host = /^[a-z0-9-]+$/i.test(t) ? `${t}.sharepoint.com` : new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`).hostname;
+  if (!/^[a-z0-9-]+\.sharepoint\.com$/i.test(host)) throw new Error("Type your SharePoint address, like contoso.sharepoint.com.");
+  const origin = `https://${host.toLowerCase().replace(/-my\.sharepoint\.com$/, ".sharepoint.com")}`;
+  await chrome.storage.local.set({ [TENANT]: origin });
+  return origin;
+}
+
 /** Sites the user can reach on a tenant, from SharePoint search. */
-export async function searchSites(origin: string, text: string): Promise<{ url: string; title: string }[]> {
+export async function searchSites(origin: string, text: string, rowLimit = 30): Promise<{ url: string; title: string }[]> {
   const q = encodeURIComponent(`contentclass:STS_Site ${text}`.trim()).replace(/'/g, "''");
   const r = await spGet<{ PrimaryQueryResult?: { RelevantResults?: { Table?: { Rows?: { Cells: { Key: string; Value: string }[] }[] } } } }>(
-    `${origin}/_api/search/query?querytext='${q}'&selectproperties='Title,Path'&rowlimit=30&trimduplicates=false`,
+    `${origin}/_api/search/query?querytext='${q}'&selectproperties='Title,Path'&rowlimit=${rowLimit}&trimduplicates=false`,
   );
   const rows = r.PrimaryQueryResult?.RelevantResults?.Table?.Rows ?? [];
   return rows
