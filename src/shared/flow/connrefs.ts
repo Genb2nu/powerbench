@@ -280,3 +280,56 @@ export function connectorLabel(apiName: string): string {
   };
   return known[apiName] ?? apiName.replace(/^shared_/, "");
 }
+
+/**
+ * Merges several connectors at once, each onto the key chosen for it (apiName -> key), and
+ * repairs steps with missing keys. One JSON out, so the whole flow is saved in one go.
+ */
+export function mergeAll(json: string, choices: Record<string, string>): RepointResult & { connectors: number } {
+  let out = json;
+  const total: RepointResult = { json, targetKey: "", moved: 0, changed: 0, from: [], removed: [], fixed: 0, unresolved: [] };
+  let connectors = 0;
+  for (const [apiName, key] of Object.entries(choices)) {
+    const r = mergeOntoKey(out, apiName, key);
+    if (!r.moved && !r.removed.length && !r.fixed) continue;
+    connectors++;
+    out = r.json;
+    total.moved += r.moved;
+    total.changed += r.changed;
+    total.fixed += r.fixed;
+    total.from.push(...r.from);
+    total.removed.push(...r.removed);
+  }
+  // Repair anything left (e.g. a connector whose only problem was a missing key), then report what still can't be placed.
+  const rep = repairDangling(out, choices);
+  return { ...total, json: rep.fixed ? rep.json : out, fixed: total.fixed + rep.fixed, unresolved: rep.unresolved, connectors };
+}
+
+/**
+ * The merged JSON, but with every connection key the flow had before still listed. Saved first,
+ * so a save Power Automate refuses but half keeps can't leave a step without its key.
+ */
+export function withKeysKept(merged: string, before: string): string {
+  const m = JSON.parse(merged);
+  const b = JSON.parse(before);
+  const now = m.properties?.connectionReferences ?? {};
+  const refs = { ...(b.properties?.connectionReferences ?? {}), ...now };
+  if (Object.keys(refs).length === Object.keys(now).length) return merged;
+  m.properties.connectionReferences = refs;
+  return JSON.stringify(m, null, 2);
+}
+
+/** Same connection list and steps (ignores formatting and key order). */
+export function sameFlow(a: string, b: string): boolean {
+  const pick = (j: string) => {
+    const p = JSON.parse(j).properties ?? {};
+    return canon({ connectionReferences: p.connectionReferences ?? {}, definition: p.definition ?? {} });
+  };
+  return pick(a) === pick(b);
+}
+
+function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Json)[k])}`).join(",")}}`;
+  return JSON.stringify(v);
+}

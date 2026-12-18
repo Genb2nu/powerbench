@@ -4,8 +4,9 @@
 
 import { listConnectionReferences, SignInNeeded, type ConnectionReference } from "../../shared/dataverse/client";
 import { addBackup } from "../../shared/flow/backups";
-import { connectorLabel, danglingSteps, groupByConnector, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
+import { connectorLabel, danglingSteps, groupByConnector, mergeAll, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
 import { explainSaveError } from "../../shared/flow/save-errors";
+import { saveAllOrNothing, SaveRefused } from "../../shared/flow/safe-save";
 import { backupScope, openFlow, saveFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
 import { getDiscoveredEnvironments } from "../../shared/env-list";
 import { envPill } from "../../shared/env-pill";
@@ -236,7 +237,62 @@ async function loadMyFlow(root: HTMLElement, flow: LoadedFlow, orgUrl: string | 
     { class: "note" },
     "My flows flow (not in a solution), read and saved through the Power Automate API. You can merge a connector's steps onto one reference or connection the flow already uses. To switch to one it doesn't use yet (a service account's, say), point one step at it in the designer first, then merge here.",
   );
-  root.replaceChildren(...[head, note, orphanNote(flow.json, groups), ...groups.map((g) => myFlowCard(root, flow, orgUrl, flowId, g, info, actions))].filter((x): x is HTMLElement => !!x));
+  const picks: Picks = { get: new Map(), changed: () => {} };
+  const cards = groups.map((g) => myFlowCard(root, flow, orgUrl, flowId, g, info, actions, picks));
+  root.replaceChildren(...[head, note, orphanNote(flow.json, groups), allAtOnceCard(root, flow, orgUrl, flowId, actions, picks), ...cards].filter((x): x is HTMLElement => !!x));
+}
+
+/** Each connector card's chosen key, so one button can apply them all. */
+type Picks = { get: Map<string, () => string>; changed: () => void };
+
+/** One save for every connector that needs merging or fixing, using each card's choice. */
+function allAtOnceCard(root: HTMLElement, flow: LoadedFlow, orgUrl: string | undefined, flowId: string, actions: ToolActions, picks: Picks): HTMLElement | null {
+  if (picks.get.size < 2) return null; // one connector: its own card does it
+  const plan = () => mergeAll(flow.json, Object.fromEntries([...picks.get].map(([api, get]) => [api, get()])));
+  const summary = h("p", { class: "muted cr-summary" });
+  const apply = button("Fix all and save", () => void run(), "btn primary");
+  const card = h(
+    "section",
+    { class: "card cr-card" },
+    h("div", { class: "group-head" }, h("h2", { class: "group-title" }, "All connectors at once")),
+    h("p", { class: "muted" }, "Uses the choice in each connector below, moves every step onto it, fixes steps whose connection was left behind, and saves the whole flow once."),
+    summary,
+    h("div", { class: "actions" }, apply),
+  );
+  const describe = () => {
+    const p = plan();
+    const n = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
+    const parts = [`${n(p.connectors, "connector")}: ${n(p.moved, "step")} moved`];
+    if (p.fixed) parts.push(`${n(p.fixed, "step")} with a missing connection fixed`);
+    if (p.removed.length) parts.push(`removes ${p.removed.join(", ")}`);
+    parts.push(...repairText({ fixed: 0, unresolved: p.unresolved }));
+    summary.textContent = parts.join(" · ") + ".";
+    apply.disabled = p.connectors === 0 || p.unresolved.length > 0;
+  };
+  picks.changed = describe;
+  queueMicrotask(describe);
+  const run = async (force = false) => {
+    const p = plan();
+    if (p.unresolved.length) return;
+    const live = flow.state === 1 ? " The flow is turned on." : "";
+    if (!force && !confirm(`${summary.textContent}${live}\n\nSave this change to "${flow.name}"? The removed references and connections themselves are not deleted.`)) return;
+    apply.disabled = true;
+    apply.textContent = "Saving…";
+    try {
+      const done = await saveMyFlow(flow, orgUrl, p.json, force);
+      actions.toast(done.tidied ? "Saved. Each connector now uses one connection." : "Saved the steps. The unused keys are still listed; run it again to drop them.");
+      await load(root, orgUrl, flow.environmentId ?? "", flowId, actions);
+    } catch (err) {
+      apply.textContent = "Fix all and save";
+      describe();
+      if (err instanceof SaveConflict) {
+        if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
+        return;
+      }
+      showSaveError(card, err as Error, p.json);
+    }
+  };
+  return card;
 }
 
 function myFlowCard(
@@ -247,6 +303,7 @@ function myFlowCard(
   g: ConnectorGroup,
   info: Map<string, ConnectionReference>,
   actions: ToolActions,
+  picks: Picks,
 ): HTMLElement {
   const label = (r: UsedReference) => {
     const i = r.logicalName ? info.get(r.logicalName.toLowerCase()) : undefined;
@@ -300,7 +357,11 @@ function myFlowCard(
     apply.disabled = (p.moved === 0 && p.removed.length === 0 && p.fixed === 0) || p.unresolved.length > 0;
     apply.textContent = g.duplicate ? "Merge and save" : "Fix and save";
   };
-  select.addEventListener("change", describe);
+  select.addEventListener("change", () => {
+    describe();
+    picks.changed();
+  });
+  picks.get.set(g.apiName, () => select.value);
   describe();
 
   const run = async (force = false) => {
@@ -311,9 +372,8 @@ function myFlowCard(
     apply.disabled = true;
     apply.textContent = "Saving…";
     try {
-      await addBackup(backupScope(flow, orgUrl), flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: flow.json });
-      await saveLoadedFlow(flow, orgUrl, p.json, flow.modifiedOn, force);
-      actions.toast(`Saved. ${connectorLabel(g.apiName)} steps now share one.`);
+      const done = await saveMyFlow(flow, orgUrl, p.json, force);
+      actions.toast(done.tidied ? `Saved. ${connectorLabel(g.apiName)} steps now share one.` : `Saved the steps. The unused keys are still listed; run it again to drop them.`);
       await load(root, orgUrl, flow.environmentId ?? "", flowId, actions);
     } catch (err) {
       apply.disabled = false;
@@ -371,11 +431,34 @@ function repairText(p: { fixed: number; unresolved: { key: string; apiName: stri
   return out;
 }
 
+/** Saves a My flows connection change all or nothing (see saveAllOrNothing), after a local backup. */
+async function saveMyFlow(flow: LoadedFlow, orgUrl: string | undefined, json: string, force: boolean): Promise<{ tidied: boolean }> {
+  await addBackup(backupScope(flow, orgUrl), flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: flow.json });
+  return saveAllOrNothing(
+    {
+      save: (j, at, f) => saveLoadedFlow(flow, orgUrl, j, at, f),
+      read: async () => (await openFlow({ environmentId: flow.environmentId ?? "", flowId: flow.workflowId })).json,
+    },
+    flow.json,
+    json,
+    flow.modifiedOn,
+    force,
+  );
+}
+
+const OUTCOME: Record<SaveRefused["outcome"], string> = {
+  unchanged: "Checked again just now: your flow is exactly as it was. Nothing was changed.",
+  restored: "Power Automate kept part of the change anyway, so Powerbench put your flow back as it was. Nothing is left half changed.",
+  changed: "Power Automate kept part of the change and refused to put it back. Reload this tab to see the flow as it is; the version from before is under More ▾ → Earlier versions in the JSON tab.",
+  unknown: "Powerbench couldn't read the flow again to check it. Reload this tab before trying again.",
+};
+
 /** A save Power Automate refused, said plainly in the card (not a raw API dump in a toast). */
 function showSaveError(card: HTMLElement, err: Error, json: string): void {
   card.querySelector(".cr-save-error")?.remove();
-  const why = explainSaveError(err, json);
+  const why = explainSaveError(err instanceof SaveRefused ? err.original : err, json);
   const box = h("div", { class: "note error cr-save-error" }, h("p", {}, h("strong", {}, "Not saved. "), why.summary));
+  if (err instanceof SaveRefused) box.append(h("p", {}, h("strong", {}, OUTCOME[err.outcome])));
   if (why.steps.length) box.append(h("p", {}, `Step${why.steps.length > 1 ? "s" : ""} to check: `, h("strong", {}, why.steps.join(", "))));
   if (why.todo) box.append(h("p", {}, why.todo));
   const details = h("details", {}, h("summary", {}, "Power Automate's message"), h("pre", { class: "cr-raw" }, err.message));
