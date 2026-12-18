@@ -33,3 +33,15 @@
 .fe-problem { border: 0; text-align: left; font-size: 12px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
 .fe-problem.fe-error { background: #fde7e9; color: #8a1c25; }
 .fe-problem.fe-warning { background: #fff5db; color: #6b4600; }
+.fe-tools .btn, .fe-tools .fe-backups { font-size: 12px; }
+
+/* tool tabs in the full-width tab and the designer pane */
+.pane-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); flex-shrink: 0; margin-bottom: 8px; }
+.pane-tab { font: inherit; font-size: 13px; border: 0; background: none; padding: 7px 12px; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.pane-tab:hover { color: var(--ink); }
+.pane-tab[aria-selected="true"] { color: var(--accent-ink); border-bottom-color: var(--accent); font-weight: 600; }
+.pane-view { flex: 1; min-height: 0; overflow-y: auto; }
+.fe-host[hidden], .pane-view[hidden] { display: none; }
+/* inside the designer pane the pane bar already says Powerbench */
+.in-pane .editor-top { display: none; }
+.in-pane .body-editor { padding: 8px 10px 10px; }

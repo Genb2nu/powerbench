@@ -50,3 +50,8 @@ test("search filters tiles and drops empty groups", () => {
 test("every tool id is unique", () => {
   assert.equal(new Set(TOOLS.map((t) => t.id)).size, TOOLS.length);
 });
+
+test("connection references open from the Flow editor, not from a Home tile", () => {
+  assert.equal(TOOLS.some((t) => t.id === "connection-refs"), false);
+  assert.ok(TOOLS.some((t) => t.id === "flow-editor"));
+});

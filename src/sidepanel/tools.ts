@@ -76,15 +76,6 @@ export const TOOLS: Tool[] = [
     run: (_s, act) => act.openView("flow-editor"),
   },
   {
-    id: "connection-refs",
-    label: "Connection refs",
-    description: "See, merge and repoint the flow's connection references",
-    icon: "plug",
-    group: "power-automate",
-    availability: (s) => (flowOf(s) ? ready : needs("Open a solution flow in Power Automate to use this.")),
-    run: (_s, act) => act.openView("connection-refs"),
-  },
-  {
     id: "copy-env",
     label: "Copy to env",
     description: "Save a copy of this flow to another environment, with its connection references matched there",

@@ -58,6 +58,7 @@ export function mountFlowEditorView(
     toast: actions.toast,
     openTab: actions.openTab,
     openCopy: () => actions.openView("copy-env"),
+    openConnRefs: () => actions.openView("connection-refs"),
   };
   let handle: { dispose(): void } | undefined;
   let gone = false;

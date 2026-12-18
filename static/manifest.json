@@ -68,5 +68,20 @@
       ],
       "run_at": "document_start"
     }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "editor/*",
+        "sidepanel/styles.css",
+        "assets/*"
+      ],
+      "matches": [
+        "https://make.powerautomate.com/*",
+        "https://make.preview.powerautomate.com/*",
+        "https://make.gov.powerautomate.us/*",
+        "https://make.high.powerautomate.us/*"
+      ]
+    }
   ]
 }
