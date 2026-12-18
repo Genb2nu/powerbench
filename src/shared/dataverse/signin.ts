@@ -16,6 +16,24 @@ export async function signInTo(orgUrl: string, timeoutMs = 120_000): Promise<boo
   return signInAt(`${new URL(orgUrl).origin}/api/data/v9.2/WhoAmI`, timeoutMs);
 }
 
+const attempts = new Map<string, Promise<boolean>>();
+
+/**
+ * signInAt, at most once at a time per address, and not again after it failed this session
+ * unless `force` (a click on Sign in): tools that open at the same moment share one tab.
+ */
+export function signInOnce(url: string, force = false): Promise<boolean> {
+  const origin = new URL(url).origin;
+  const last = attempts.get(origin);
+  if (last && !force) return last;
+  const p = signInAt(url).then((ok) => {
+    if (ok) attempts.delete(origin); // a later expiry may sign in again
+    return ok;
+  });
+  attempts.set(origin, p);
+  return p;
+}
+
 /** Same for any Microsoft 365 address (SharePoint too): done when the tab lands back on its origin. */
 export async function signInAt(url: string, timeoutMs = 120_000): Promise<boolean> {
   const origin = new URL(url).origin;

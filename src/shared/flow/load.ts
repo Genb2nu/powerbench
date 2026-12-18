@@ -2,7 +2,8 @@
 // the documented route. "My flows" that aren't in Dataverse come from the Power Automate
 // service API (see flowapi.ts), which Microsoft doesn't support for direct use.
 
-import { DataverseError, dvGet, dvUpdate } from "../dataverse/client";
+import { DataverseError, dvGet, dvUpdate, SignInNeeded } from "../dataverse/client";
+import { signInOnce } from "../dataverse/signin";
 import { API_STATE, editorJson, flowApi, flowPath, patchBody, type ApiFlow } from "./flowapi";
 
 export type LoadedFlow = {
@@ -58,10 +59,21 @@ export type FlowPlace = { orgUrl?: string; environmentId: string; flowId: string
 /** Solution flows from Dataverse first; anything not there (My flows) from the Power Automate API. */
 export async function openFlow(place: FlowPlace): Promise<LoadedFlow> {
   if (place.orgUrl) {
+    const fromDataverse = async () => ({ ...(await loadFlow(place.orgUrl!, place.flowId)), environmentId: place.environmentId });
     try {
-      return { ...(await loadFlow(place.orgUrl, place.flowId)), environmentId: place.environmentId };
+      return await fromDataverse();
     } catch (err) {
-      if (!(err instanceof FlowNotInDataverse)) throw err;
+      if (err instanceof SignInNeeded) {
+        // Not signed in to this environment's Dataverse address yet (Power Automate's own sign-in
+        // doesn't cover it): sign in quietly once, else read the flow through Power Automate instead.
+        if (typeof chrome !== "undefined" && chrome.tabs && (await signInOnce(`${new URL(place.orgUrl).origin}/api/data/v9.2/WhoAmI`).catch(() => false))) {
+          try {
+            return await fromDataverse();
+          } catch (again) {
+            if (!(again instanceof SignInNeeded || again instanceof FlowNotInDataverse)) throw again;
+          }
+        }
+      } else if (!(err instanceof FlowNotInDataverse)) throw err;
     }
   }
   return loadMyFlow(place.environmentId, place.flowId);

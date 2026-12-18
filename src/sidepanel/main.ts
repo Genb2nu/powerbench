@@ -12,6 +12,7 @@ import { mountApiViewer } from "./views/api-viewer";
 import { mountConnectionRefs } from "./views/connection-refs";
 import { mountCopyEnv } from "./views/copy-env";
 import { mountSharePointIds } from "./views/sharepoint-ids";
+import { statusPill } from "./status-pill";
 import { mountFlowEditorView, unmountFlowEditor } from "./views/flow-editor-view";
 import {
   GROUP_TITLES,
@@ -28,6 +29,8 @@ import {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const envEl = $("env");
+// Sign-in indicator, top right of the header.
+envEl.parentElement!.append(statusPill(() => situation?.orgUrl));
 const pageEl = $("page");
 const toolbarEl = $("toolbar");
 const backEl = $<HTMLButtonElement>("back");
