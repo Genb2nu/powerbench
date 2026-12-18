@@ -14,6 +14,7 @@ import { toSolutionFormat, UNSUPPORTED_NOTE } from "../../shared/flow/flowapi";
 import { button, h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
 import { orgForm } from "./org-form";
+import { signInTo } from "../../shared/dataverse/signin";
 
 type Target = {
   org: KnownOrg;
@@ -40,7 +41,9 @@ type State = {
   refreshing?: boolean;
   /** The target the user picked, kept even while it loads or fails. */
   picked?: string;
-  target?: Target | Error | "loading";
+  target?: Target | Error | "loading" | "signing-in";
+  /** Orgs Powerbench already tried to sign in to by itself (once each). */
+  signInTried?: Set<string>;
   mapping: RefMapping;
   name: string;
   mode: "create" | "update";
@@ -141,6 +144,51 @@ async function refreshFromPortal(st: State): Promise<void> {
 }
 
 async function pickTarget(st: State, org: KnownOrg): Promise<void> {
+  await readTarget(st, org);
+  // Not signed in to that environment's own address yet: sign in once by ourselves, then read again.
+  st.signInTried ??= new Set();
+  if (st.target instanceof SignInNeeded && st.picked === org.orgUrl && !st.signInTried.has(org.orgUrl)) {
+    st.signInTried.add(org.orgUrl);
+    await signInThenRead(st, org);
+  }
+}
+
+async function signInThenRead(st: State, org: KnownOrg): Promise<void> {
+  st.target = "signing-in";
+  draw();
+  const ok = await signInTo(org.orgUrl);
+  if (state !== st || st.picked !== org.orgUrl) return;
+  if (ok) await readTarget(st, org);
+  else {
+    st.target = new SignInNeeded(org.orgUrl);
+    draw();
+  }
+}
+
+/** Why the target needs a sign-in, by name, with a button that signs in and reads it again. */
+function signInNote(st: State, err: SignInNeeded): HTMLElement {
+  const org = st.orgs.find((o) => o.orgUrl === err.orgUrl) ?? { orgUrl: err.orgUrl };
+  const host = new URL(err.orgUrl).hostname;
+  const name = org.displayName ?? host;
+  return h(
+    "div",
+    { class: "note warn" },
+    h("p", {}, h("strong", {}, `Powerbench isn't signed in to ${name} yet.`)),
+    h(
+      "p",
+      {},
+      `It reads each environment through its own Dataverse address (${host}), with the browser's sign-in for that address. Being signed in to Power Automate doesn't cover it, because the portal never opens that address. Environments you've opened a model-driven app in already work, which is why the others are fine.`,
+    ),
+    h(
+      "div",
+      { class: "actions" },
+      button(`Sign in to ${name}`, () => void signInThenRead(st, org), "btn primary"),
+    ),
+    h("p", { class: "muted" }, "This opens the address in a tab; it usually signs in by itself and closes. If Microsoft asks for something, the tab comes to the front: finish there and Powerbench carries on."),
+  );
+}
+
+async function readTarget(st: State, org: KnownOrg): Promise<void> {
   st.picked = org.orgUrl;
   st.target = "loading";
   st.result = undefined;
@@ -194,6 +242,8 @@ function draw(): void {
   ];
   const t = st.target;
   if (t === "loading") parts.push(h("p", { class: "muted" }, "Reading the target environment…"));
+  else if (t === "signing-in") parts.push(h("p", { class: "muted" }, "Signing in to the target environment in a background tab…"));
+  else if (t instanceof SignInNeeded) parts.push(signInNote(st, t));
   else if (t instanceof Error) parts.push(problem(t));
   else if (t) parts.push(mappingCard(st, t), whereCard(st, t), warningsCard(st), runCard(st, t));
   if (st.result && !(st.result instanceof Error && !st.target)) parts.push(resultNote(st));
