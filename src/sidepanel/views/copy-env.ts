@@ -3,7 +3,7 @@
 // (turned off) or update the one with the same name. No switching tabs.
 
 import { dvGet, listConnectionReferences, listSolutions, SignInNeeded, type ConnectionReference, type Solution } from "../../shared/dataverse/client";
-import { getDiscoveredEnvironments, type DiscoveredEnvironment } from "../../shared/env-list";
+import { describeEnvironment, environmentText, getDiscoveredEnvironments, type DiscoveredEnvironment, type EnvironmentLabel } from "../../shared/env-list";
 import { getKnownOrgs, rememberOrgUrl, type KnownOrg } from "../../shared/environments";
 import { isPowerAutomateHost } from "../../shared/page";
 import { addBackup } from "../../shared/flow/backups";
@@ -27,6 +27,8 @@ type State = {
   /** Dataverse address of the source, when it has one. */
   sourceOrg?: string;
   environmentId: string;
+  /** The flow's own environment, by name. */
+  source?: EnvironmentLabel;
   /** A My flows flow, read through the Power Automate API and copied as a solution flow. */
   myFlow?: boolean;
   sourceSolution?: string; // unique name
@@ -91,8 +93,11 @@ async function start(st: State, flowId: string, solutionId?: string): Promise<vo
 }
 
 async function loadOrgs(st: State): Promise<void> {
-  st.orgs = (await getKnownOrgs()).filter((o) => o.orgUrl !== st.sourceOrg);
-  st.noDatabase = (await getDiscoveredEnvironments()).filter((e) => !e.orgUrl).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  st.source = await describeEnvironment(st.environmentId, st.sourceOrg);
+  st.orgs = (await getKnownOrgs()).filter(
+    (o) => o.orgUrl !== st.sourceOrg && (!o.environmentId || o.environmentId.toLowerCase() !== st.environmentId?.toLowerCase()),
+  );
+  st.noDatabase = (await getDiscoveredEnvironments()).filter((e) => !e.orgUrl && e.environmentId.toLowerCase() !== st.environmentId?.toLowerCase()).sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
 const REASONS: Record<string, string> = {
@@ -174,8 +179,9 @@ function draw(): void {
       "div",
       { class: "fe-meta" },
       h("strong", {}, st.flow.name),
-      h("span", { class: "fe-sub" }, st.sourceOrg && !st.myFlow ? `From ${new URL(st.sourceOrg).hostname}` : "From My flows (read through the Power Automate API)"),
+      h("span", { class: "fe-sub" }, st.myFlow ? "My flows flow (read through the Power Automate API)" : "Solution flow"),
     ),
+    routeCard(st),
     st.myFlow
       ? h(
           "p",
@@ -192,6 +198,31 @@ function draw(): void {
   else if (t) parts.push(mappingCard(st, t), whereCard(st, t), warningsCard(st), runCard(st, t));
   if (st.result && !(st.result instanceof Error && !st.target)) parts.push(resultNote(st));
   root.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
+}
+
+/** Source and target side by side, so it's plain which environment is read and which is written. */
+function routeCard(st: State): HTMLElement {
+  const src = st.source ?? { environmentId: st.environmentId, host: st.sourceOrg ? new URL(st.sourceOrg).hostname : undefined };
+  const picked = st.orgs.find((o) => o.orgUrl === st.picked);
+  const side = (label: string, cls: string, name: string, detail: string | undefined, note?: string) =>
+    h(
+      "div",
+      { class: `route-side ${cls}` },
+      h("span", { class: "route-label" }, label),
+      h("strong", { class: "route-name" }, name),
+      detail ? h("span", { class: "route-detail" }, detail) : null,
+      note ? h("span", { class: "route-detail" }, note) : null,
+    );
+  const from = side("From (read only)", "route-from", environmentText(src), src.host, st.myFlow ? "My flows" : undefined);
+  const to = picked
+    ? side(
+        "To (the copy is written here)",
+        "route-to",
+        picked.displayName ? `${picked.displayName}${picked.sku ? ` (${picked.sku})` : ""}` : new URL(picked.orgUrl).hostname,
+        new URL(picked.orgUrl).hostname,
+      )
+    : side("To", "route-to route-empty", "Not chosen yet", "Pick the target environment below");
+  return h("div", { class: "route", role: "group", "aria-label": "Copy from and to" }, from, h("span", { class: "route-arrow", "aria-hidden": "true" }, "→"), to);
 }
 
 function targetPicker(st: State): HTMLElement {
@@ -334,7 +365,7 @@ function warningsCard(st: State): HTMLElement | null {
 
 function runCard(st: State, t: Target): HTMLElement {
   const missing = st.refs.filter((r) => !st.mapping[r.key]);
-  const host = new URL(t.org.orgUrl).hostname;
+  const host = t.org.displayName ?? new URL(t.org.orgUrl).hostname;
   const go = button(st.busy ? "Copying…" : st.mode === "update" ? `Update the flow in ${host}` : `Create the copy in ${host}`, () => void run(st, t), "btn primary");
   go.disabled = st.busy || missing.length > 0;
   const note =
@@ -345,7 +376,7 @@ function runCard(st: State, t: Target): HTMLElement {
 }
 
 async function run(st: State, t: Target): Promise<void> {
-  const host = new URL(t.org.orgUrl).hostname;
+  const host = t.org.displayName ?? new URL(t.org.orgUrl).hostname;
   const updating = st.mode === "update" ? t.existing[0] : undefined;
   if (!confirm(updating ? `Replace "${updating.name}" in ${host} with this version?` : `Create "${st.name}" in ${host}?`)) return;
   st.busy = true;
@@ -377,7 +408,7 @@ async function run(st: State, t: Target): Promise<void> {
 function resultNote(st: State): HTMLElement {
   const r = st.result!;
   if (r instanceof Error) return problem(r);
-  const host = new URL(r.org.orgUrl).hostname;
+  const host = r.org.displayName ?? new URL(r.org.orgUrl).hostname;
   const box = h("div", { class: "note ok" }, h("p", {}, r.updated ? `Updated the flow in ${host}.` : `Created the copy in ${host}. It is turned off.`));
   if (r.org.environmentId) {
     box.append(

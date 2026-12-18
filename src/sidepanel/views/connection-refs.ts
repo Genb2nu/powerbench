@@ -6,6 +6,7 @@ import { listConnectionReferences, SignInNeeded, type ConnectionReference } from
 import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, groupByConnector, readRefs, repoint, type ConnectorGroup } from "../../shared/flow/connrefs";
 import { openFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
+import { envPill } from "../../shared/env-pill";
 import { button, h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
 import { orgForm } from "./org-form";
@@ -75,6 +76,7 @@ function draw(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, a
     "div",
     { class: "fe-meta" },
     h("strong", {}, flow.name),
+    envPill(flow.environmentId, orgUrl),
     h("span", { class: "fe-pill" }, STATE_LABEL[flow.state] ?? `State ${flow.state}`),
     h(
       "span",
