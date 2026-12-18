@@ -4,7 +4,7 @@
 
 import { listConnectionReferences, SignInNeeded, type ConnectionReference } from "../../shared/dataverse/client";
 import { addBackup } from "../../shared/flow/backups";
-import { connectorLabel, groupByConnector, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
+import { connectorLabel, danglingSteps, groupByConnector, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
 import { explainSaveError } from "../../shared/flow/save-errors";
 import { backupScope, openFlow, saveFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
 import { getDiscoveredEnvironments } from "../../shared/env-list";
@@ -80,7 +80,7 @@ function draw(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, a
           : "Each connector uses one reference.",
     ),
   );
-  root.replaceChildren(head, ...groups.map((g) => groupCard(root, orgUrl, flowId, data, g, actions)));
+  root.replaceChildren(...[head, orphanNote(flow.json, groups), ...groups.map((g) => groupCard(root, orgUrl, flowId, data, g, actions))].filter((x): x is HTMLElement => !!x));
 }
 
 function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, g: ConnectorGroup, actions: ToolActions): HTMLElement {
@@ -111,6 +111,8 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
     h("div", { class: "group-head" }, h("h2", { class: "group-title" }, connectorLabel(g.apiName)), h("span", { class: "group-note" }, g.apiName)),
     ...rows,
   );
+  const loose = danglingFor(data.flow.json, g.apiName);
+  if (loose.length) card.append(danglingRow(loose));
   const split = g.references.find((r) => r.keys.length > 1);
   if (split && !g.duplicate) {
     card.append(
@@ -149,7 +151,7 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
   const describe = () => {
     const p = plan();
     const changed = p.json !== JSON.stringify(JSON.parse(data.flow.json), null, 2);
-    apply.disabled = !changed;
+    apply.disabled = !changed || p.unresolved.length > 0;
     if (!changed) return (summary.textContent = "Already uses this reference. Nothing to change.");
     const steps = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
     const parts: string[] = [];
@@ -157,14 +159,16 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
     else parts.push(`The reference stays ${select.value}; only the flow's keys are tidied`);
     if (p.moved) parts.push(`${steps(p.moved)} move to key ${p.targetKey}`);
     if (p.removed.length) parts.push(`removes key ${p.removed.join(", ")}`);
+    parts.push(...repairText(p));
     summary.textContent = parts.join(" · ") + ".";
-    apply.textContent = p.changed ? "Apply and save" : "Tidy keys and save";
+    apply.textContent = p.changed ? "Apply and save" : p.fixed ? "Fix and save" : "Tidy keys and save";
   };
   select.addEventListener("change", describe);
   describe();
 
   const run = async (force = false) => {
     const p = plan();
+    if (p.unresolved.length) return actions.toast("Not saved: some steps still name a connection key the flow doesn't list.");
     const live = data.flow.state === 1 ? " The flow is turned on." : "";
     if (!force && !confirm(`${summary.textContent}${live}\n\nSave this change to "${data.flow.name}"?`)) return;
     apply.disabled = true;
@@ -232,7 +236,7 @@ async function loadMyFlow(root: HTMLElement, flow: LoadedFlow, orgUrl: string | 
     { class: "note" },
     "My flows flow (not in a solution), read and saved through the Power Automate API. You can merge a connector's steps onto one reference or connection the flow already uses. To switch to one it doesn't use yet (a service account's, say), point one step at it in the designer first, then merge here.",
   );
-  root.replaceChildren(head, note, ...groups.map((g) => myFlowCard(root, flow, orgUrl, flowId, g, info, actions)));
+  root.replaceChildren(...[head, note, orphanNote(flow.json, groups), ...groups.map((g) => myFlowCard(root, flow, orgUrl, flowId, g, info, actions))].filter((x): x is HTMLElement => !!x));
 }
 
 function myFlowCard(
@@ -271,7 +275,9 @@ function myFlowCard(
     h("div", { class: "group-head" }, h("h2", { class: "group-title" }, connectorLabel(g.apiName)), h("span", { class: "group-note" }, g.apiName)),
     ...rows,
   );
-  if (!g.duplicate && !g.splitKeys) return card;
+  const loose = danglingFor(flow.json, g.apiName);
+  if (loose.length) card.append(danglingRow(loose));
+  if (!g.duplicate && !g.splitKeys && !loose.length) return card;
 
   // Start on the one used most, so the button merges the others onto it.
   const ordered = [...g.references].sort((a, b) => b.uses - a.uses);
@@ -289,14 +295,17 @@ function myFlowCard(
     const kept = label(ordered.find((r) => r.keys[0] === select.value)!).name;
     const parts = [p.changed ? `${steps(p.changed)} move from ${p.from.join(", ")} to ${kept}` : `Stays on ${kept}; only the flow's keys are tidied`];
     if (p.removed.length) parts.push(`removes ${p.removed.join(", ")} from the flow`);
+    parts.push(...repairText(p));
     summary.textContent = parts.join(" · ") + ".";
-    apply.disabled = p.moved === 0 && p.removed.length === 0;
+    apply.disabled = (p.moved === 0 && p.removed.length === 0 && p.fixed === 0) || p.unresolved.length > 0;
+    apply.textContent = g.duplicate ? "Merge and save" : "Fix and save";
   };
   select.addEventListener("change", describe);
   describe();
 
   const run = async (force = false) => {
     const p = plan();
+    if (p.unresolved.length) return actions.toast("Not saved: some steps still name a connection key the flow doesn't list.");
     const live = flow.state === 1 ? " The flow is turned on." : "";
     if (!force && !confirm(`${summary.textContent}${live}\n\nSave this change to "${flow.name}"? The removed references and connections themselves are not deleted.`)) return;
     apply.disabled = true;
@@ -308,7 +317,7 @@ function myFlowCard(
       await load(root, orgUrl, flow.environmentId ?? "", flowId, actions);
     } catch (err) {
       apply.disabled = false;
-      apply.textContent = "Merge and save";
+      describe();
       if (err instanceof SaveConflict) {
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;
@@ -318,6 +327,48 @@ function myFlowCard(
   };
   card.append(h("label", { class: "field" }, h("span", { class: "field-label" }, `Keep for all ${connectorLabel(g.apiName)} steps`), select), summary, h("div", { class: "actions" }, apply));
   return card;
+}
+
+/** Steps naming a missing key for a connector the flow lists nothing for: nothing to point them at. */
+function orphanNote(json: string, groups: ConnectorGroup[]): HTMLElement | null {
+  const listed = new Set(groups.map((g) => g.apiName.toLowerCase()));
+  const orphans = danglingSteps(json).filter((d) => !listed.has((d.apiName ?? d.key.replace(/[_-]\d+$/, "")).toLowerCase()));
+  if (!orphans.length) return null;
+  const what = [...new Set(orphans.map((o) => `${o.key}${o.apiName ? ` (${connectorLabel(o.apiName)})` : ""}`))].join(", ");
+  return h("p", { class: "note error" }, `Some steps name ${what}, but the flow's connection list has nothing for that connector, so Powerbench won't save changes to this flow. Re-pick the connection on those steps in the designer first.`);
+}
+
+/** Steps of this connector that name a key the flow's connectionReferences doesn't list. */
+function danglingFor(json: string, apiName: string): string[] {
+  return danglingSteps(json)
+    .filter((d) => (d.apiName ?? d.key.replace(/[_-]\d+$/, "")).toLowerCase() === apiName.toLowerCase())
+    .map((d) => d.key);
+}
+
+function danglingRow(keys: string[]): HTMLElement {
+  const unique = [...new Set(keys)];
+  return h(
+    "div",
+    { class: "cr-row" },
+    h(
+      "div",
+      { class: "cr-text" },
+      h("code", {}, unique.join(", ")),
+      h("span", { class: "muted" }, `${keys.length} step${keys.length === 1 ? " names a connection key" : "s name connection keys"} the flow's connection list doesn't have (left behind by edits). Saving as is can make Power Automate check the step with the wrong connection.`),
+    ),
+    h("span", { class: "cr-badge cr-duplicate" }, "Needs fixing"),
+  );
+}
+
+/** The extra lines of a plan's summary: steps repaired, and steps that block the save. */
+function repairText(p: { fixed: number; unresolved: { key: string; apiName: string | null }[] }): string[] {
+  const out: string[] = [];
+  if (p.fixed) out.push(`${p.fixed} step${p.fixed === 1 ? "" : "s"} with a missing connection key ${p.fixed === 1 ? "is" : "are"} pointed at a listed one`);
+  if (p.unresolved.length) {
+    const what = [...new Set(p.unresolved.map((u) => `${u.key}${u.apiName ? ` (${connectorLabel(u.apiName)})` : ""}`))].join(", ");
+    out.push(`can't save yet: ${what} isn't in the flow's connection list and Powerbench can't tell which one ${p.unresolved.length === 1 ? "it" : "they"} should use. Merge that connector first`);
+  }
+  return out;
 }
 
 /** A save Power Automate refused, said plainly in the card (not a raw API dump in a toast). */

@@ -61,6 +61,56 @@ function connectionNameOf(ref: Json): string | null {
   return typeof n === "string" && n ? n : null;
 }
 
+/** The connector a step calls, from host.apiId ("/providers/Microsoft.PowerApps/apis/shared_x"). */
+function hostApi(host: Json): string | null {
+  const id = typeof host.apiId === "string" ? host.apiId : "";
+  return /\/apis\/([^/]+)$/i.exec(id)?.[1] ?? null;
+}
+
+/** A step whose connectionName isn't a key in connectionReferences (left behind by edits from several people). */
+export type DanglingStep = { key: string; apiName: string | null };
+
+/** Steps naming a connection key the flow's connectionReferences doesn't list. */
+export function danglingSteps(json: string): DanglingStep[] {
+  const cd = JSON.parse(json) as Json;
+  const refs = (cd.properties?.connectionReferences ?? {}) as Json;
+  const out: DanglingStep[] = [];
+  eachHost(cd.properties?.definition, (host) => {
+    const k = hostKey(host);
+    if (k && !(k in refs)) out.push({ key: k, apiName: hostApi(host) });
+  });
+  return out;
+}
+
+/**
+ * Points every step whose key is missing from connectionReferences at a key that is there for
+ * the same connector: `prefer` (apiName -> key) when given, else the connector's only key.
+ * Steps it can't place (no key for that connector, or several and no preference) stay as they are.
+ */
+export function repairDangling(json: string, prefer: Record<string, string> = {}): { json: string; fixed: number; unresolved: DanglingStep[] } {
+  const cd = JSON.parse(json) as Json;
+  const refs = (cd.properties?.connectionReferences ?? {}) as Json;
+  const keysByApi = new Map<string, string[]>();
+  for (const r of readRefs(json)) keysByApi.set(r.apiName.toLowerCase(), [...(keysByApi.get(r.apiName.toLowerCase()) ?? []), r.key]);
+  let fixed = 0;
+  const unresolved: DanglingStep[] = [];
+  eachHost(cd.properties?.definition, (host) => {
+    const k = hostKey(host);
+    if (!k || k in refs) return;
+    const api = hostApi(host) ?? k.replace(/[_-]\d+$/, "");
+    const options = keysByApi.get(api.toLowerCase()) ?? [];
+    const pick = prefer[api] ?? prefer[api.toLowerCase()] ?? (options.length === 1 ? options[0] : undefined);
+    if (!pick || !(pick in refs)) {
+      unresolved.push({ key: k, apiName: hostApi(host) });
+      return;
+    }
+    if (typeof host.connectionName === "string") host.connectionName = pick;
+    else host.connection.name = String(host.connection.name).replace(`['${k}']`, `['${pick}']`);
+    fixed++;
+  });
+  return { json: fixed ? JSON.stringify(cd, null, 2) : json, fixed, unresolved };
+}
+
 export function readRefs(json: string): FlowRef[] {
   const cd = JSON.parse(json) as Json;
   const refs = (cd.properties?.connectionReferences ?? {}) as Json;
@@ -122,6 +172,10 @@ export type RepointResult = {
   /** The references steps move away from. */
   from: string[];
   removed: string[];
+  /** Steps that named a key missing from connectionReferences and now point at a listed one. */
+  fixed: number;
+  /** Steps still naming a missing key (other connectors, ambiguous): saving these is refused. */
+  unresolved: DanglingStep[];
 };
 
 /**
@@ -165,7 +219,13 @@ export function repoint(json: string, apiName: string, targetLogicalName: string
   });
   for (const k of others) delete refs[k];
 
-  return { json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] };
+  return withRepair({ json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] }, apiName);
+}
+
+/** Also points this connector's steps with missing keys at the kept key, and the others' where there's only one choice. */
+function withRepair(r: Omit<RepointResult, "fixed" | "unresolved">, apiName: string): RepointResult {
+  const rep = repairDangling(r.json, { [apiName]: r.targetKey });
+  return { ...r, json: rep.json, fixed: rep.fixed, unresolved: rep.unresolved };
 }
 
 /**
@@ -201,7 +261,7 @@ export function mergeOntoKey(json: string, apiName: string, targetKey: string): 
     else host.connection.name = String(host.connection.name).replace(`['${k}']`, `['${targetKey}']`);
   });
   for (const k of others) delete refs[k];
-  return { json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] };
+  return withRepair({ json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] }, apiName);
 }
 
 /** A readable connector name for the common ones; otherwise the API name without "shared_". */

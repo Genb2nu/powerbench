@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groupByConnector, mergeOntoKey, readRefs, repoint } from "../src/shared/flow/connrefs";
+import { danglingSteps, groupByConnector, mergeOntoKey, readRefs, repoint } from "../src/shared/flow/connrefs";
 
 const DV = "shared_commondataserviceforapps";
 const op = (key: string) => ({ type: "OpenApiConnection", inputs: { host: { connectionName: key, operationId: "X", apiId: `/providers/Microsoft.PowerApps/apis/${DV}` } } });
@@ -153,4 +153,45 @@ test("My flows: plain connections (no references) group by connection and merge 
   const r = mergeOntoKey(json, "shared_commondataserviceforapps", "shared_commondataserviceforapps");
   assert.equal(r.changed, 2);
   assert.deepEqual(r.removed, ["shared_commondataserviceforapps-1"]);
+});
+
+// As on Eugene's flow: steps name keys that connectionReferences doesn't list.
+const loose = JSON.stringify({
+  properties: {
+    connectionReferences: {
+      "shared_commondataserviceforapps-1": { connectionName: "a", id: "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", connectionReferenceLogicalName: "xdigital_Awards" },
+      "shared_commondataserviceforapps-2": { connectionName: "b", id: "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", connectionReferenceLogicalName: "sn_IRCollab" },
+      shared_excelonlinebusiness: { connectionName: "c", id: "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness", connectionReferenceLogicalName: "new_excel" },
+    },
+    definition: {
+      triggers: { manual: { type: "Request" } },
+      actions: {
+        List_rows: { type: "OpenApiConnection", inputs: { host: { apiId: "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", connectionName: "shared_commondataserviceforapps-1" } } },
+        Get_a_row: { type: "OpenApiConnection", inputs: { host: { apiId: "/providers/Microsoft.PowerApps/apis/shared_excelonlinebusiness", connectionName: "shared_excelonlinebusiness-1" } } },
+        List_rows_1: { type: "OpenApiConnection", inputs: { host: { apiId: "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", connectionName: "shared_commondataserviceforapps" } } },
+        Add: { type: "OpenApiConnection", inputs: { host: { apiId: "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", connectionName: "shared_commondataserviceforapps-2" } } },
+      },
+    },
+  },
+});
+
+test("finds steps whose connection key isn't listed", () => {
+  assert.deepEqual(danglingSteps(loose).map((d) => d.key), ["shared_excelonlinebusiness-1", "shared_commondataserviceforapps"]);
+});
+
+test("merge also points this connector's loose steps at the kept key, and others' where there is one choice", () => {
+  const r = mergeOntoKey(loose, "shared_commondataserviceforapps", "shared_commondataserviceforapps-1");
+  const a = JSON.parse(r.json).properties.definition.actions;
+  assert.equal(a.List_rows_1.inputs.host.connectionName, "shared_commondataserviceforapps-1");
+  assert.equal(a.Add.inputs.host.connectionName, "shared_commondataserviceforapps-1");
+  assert.equal(a.Get_a_row.inputs.host.connectionName, "shared_excelonlinebusiness");
+  assert.equal(r.fixed, 2);
+  assert.deepEqual(r.unresolved, []);
+  assert.deepEqual(danglingSteps(r.json), []);
+});
+
+test("an ambiguous loose step blocks the save until its connector is merged", () => {
+  const r = mergeOntoKey(loose, "shared_excelonlinebusiness", "shared_excelonlinebusiness");
+  assert.equal(r.fixed, 1);
+  assert.deepEqual(r.unresolved.map((u) => u.key), ["shared_commondataserviceforapps"]);
 });
