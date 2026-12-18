@@ -262,6 +262,8 @@ function render(focusSearch = false): void {
   renderHeader();
   const inView = route.name === "view";
   toolbarEl.hidden = !inView;
+  // Tools that don't depend on the page leave out the "which page" card.
+  pageEl.hidden = route.name === "view" && route.view === "sharepoint-ids";
   bodyEl.classList.toggle("body-editor", route.name === "view" && route.view === "flow-editor");
   if (route.name !== "view" || route.view !== "flow-editor") unmountFlowEditor();
   if (route.name === "view") renderView(route.view);
