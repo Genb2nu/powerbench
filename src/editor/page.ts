@@ -5,6 +5,7 @@
 // environment, switched with the tabs at the top.
 
 import { mountSharePointIds } from "../sidepanel/views/sharepoint-ids";
+import { statusPill } from "../sidepanel/status-pill";
 import { describeEnvironment, environmentText } from "../shared/env-list";
 import { discoverOrgUrl } from "../shared/discover";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
@@ -203,7 +204,8 @@ async function start(): Promise<void> {
       return b;
     }),
   );
-  if (pane) nav.append(paneControls());
+  if (pane) nav.append(statusPill(() => situation?.orgUrl), paneControls());
+  else envEl.parentElement!.append(statusPill(() => situation?.orgUrl));
   body.replaceChildren(nav, jsonView, otherView);
   current = "json";
   show("json");
