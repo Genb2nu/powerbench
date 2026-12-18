@@ -184,3 +184,6 @@ button { font: inherit; color: inherit; }
 .sp-json { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-out .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .pane-view .sp { max-width: 980px; }
+.cr-save-error p { margin: 0 0 6px; }
+.cr-save-error details summary { cursor: pointer; font-size: 11px; }
+.cr-raw { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; max-height: 160px; overflow: auto; margin: 6px 0 0; }
