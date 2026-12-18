@@ -140,6 +140,7 @@ button { font: inherit; color: inherit; }
 /* Copy to another environment */
 .inline { display: flex; gap: 6px; }
 .inline input { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 8px; }
+.inline select { flex: 1; min-width: 0; }
 .map-row { display: flex; flex-direction: column; gap: 4px; padding: 7px 0; border-top: 1px solid var(--line); }
 .map-row select, .card select, .card input[type="text"] { font: inherit; border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 8px; background: var(--surface); }
 .radio { display: flex; gap: 6px; align-items: center; font-size: 12px; }

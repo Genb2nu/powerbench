@@ -3,7 +3,9 @@
 // (turned off) or update the one with the same name. No switching tabs.
 
 import { dvGet, listConnectionReferences, listSolutions, SignInNeeded, type ConnectionReference, type Solution } from "../../shared/dataverse/client";
+import { getDiscoveredEnvironments, type DiscoveredEnvironment } from "../../shared/env-list";
 import { getKnownOrgs, rememberOrgUrl, type KnownOrg } from "../../shared/environments";
+import { isPowerAutomateHost } from "../../shared/page";
 import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, readRefs, type FlowRef } from "../../shared/flow/connrefs";
 import { autoMap, copyFlow, findFlowsByName, findSourceValues, retarget, type ExistingFlow, type RefMapping } from "../../shared/flow/copy";
@@ -26,6 +28,11 @@ type State = {
   flow?: LoadedFlow;
   refs: FlowRef[];
   orgs: KnownOrg[];
+  /** Environments without a Dataverse database: listed, but a solution flow can't go there. */
+  noDatabase: DiscoveredEnvironment[];
+  refreshing?: boolean;
+  /** The target the user picked, kept even while it loads or fails. */
+  picked?: string;
   target?: Target | Error | "loading";
   mapping: RefMapping;
   name: string;
@@ -56,7 +63,7 @@ export function mountCopyEnv(body: HTMLElement, s: Situation, actions: ToolActio
   root = h("div", { class: "view copy" });
   body.replaceChildren(root);
   if (state?.key !== key) {
-    state = { key, sourceOrg: s.orgUrl, refs: [], orgs: [], mapping: {}, name: "", mode: "create", solution: "", busy: false };
+    state = { key, sourceOrg: s.orgUrl, refs: [], orgs: [], noDatabase: [], mapping: {}, name: "", mode: "create", solution: "", busy: false };
     void start(state, s.page.flowId, s.page.solutionId);
   }
   draw();
@@ -67,7 +74,7 @@ async function start(st: State, flowId: string, solutionId?: string): Promise<vo
     st.flow = await loadFlow(st.sourceOrg, flowId);
     st.refs = readRefs(st.flow.json);
     st.name = st.flow.name;
-    st.orgs = (await getKnownOrgs()).filter((o) => o.orgUrl !== st.sourceOrg);
+    await loadOrgs(st);
     if (solutionId) {
       const sol = await dvGet<{ uniquename: string }>(st.sourceOrg, `solutions(${solutionId})?$select=uniquename`).catch(() => null);
       st.sourceSolution = sol?.uniquename;
@@ -76,9 +83,57 @@ async function start(st: State, flowId: string, solutionId?: string): Promise<vo
     st.result = err as Error;
   }
   if (state === st) draw();
+  // Nothing known yet: ask Power Automate straight away.
+  if (st.flow && !st.orgs.length && !st.noDatabase.length) void refreshFromPortal(st);
+}
+
+async function loadOrgs(st: State): Promise<void> {
+  st.orgs = (await getKnownOrgs()).filter((o) => o.orgUrl !== st.sourceOrg);
+  st.noDatabase = (await getDiscoveredEnvironments()).filter((e) => !e.orgUrl).sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
+const REASONS: Record<string, string> = {
+  "not-signed-in-yet": "Power Automate hasn't finished signing in on that tab. Wait a few seconds and refresh again.",
+  "not-ready": "Reload the Power Automate tab once (it was open before Powerbench was installed or updated), then refresh again.",
+  timeout: "Power Automate didn't answer in time. Try again.",
+  network: "Couldn't reach the Power Automate service.",
+  empty: "Power Automate returned no environments.",
+  "http-401": "Power Automate's sign-in on that tab has expired. Reload the tab, then refresh again.",
+  "http-403": "Power Automate refused to list environments for this account.",
+};
+
+/** Asks an open Power Automate tab for the account's environments (it calls the portal's own API). */
+async function refreshFromPortal(st: State): Promise<void> {
+  st.refreshing = true;
+  draw();
+  const tabs = (await chrome.tabs.query({})).filter((t) => {
+    try {
+      return t.id !== undefined && !!t.url && isPowerAutomateHost(new URL(t.url).hostname);
+    } catch {
+      return false;
+    }
+  });
+  let message = "Open Power Automate in a tab, then refresh again.";
+  for (const tab of tabs) {
+    const r = (await chrome.tabs.sendMessage(tab.id!, { type: "powerbench:list-environments" }).catch(() => ({ ok: false, reason: "not-ready" }))) as {
+      ok: boolean;
+      count?: number;
+      reason?: string;
+    };
+    if (r.ok) {
+      message = `Found ${r.count} environment${r.count === 1 ? "" : "s"}.`;
+      break;
+    }
+    message = REASONS[r.reason ?? ""] ?? `Couldn't list environments (${r.reason}).`;
+  }
+  await loadOrgs(st);
+  st.refreshing = false;
+  act.toast(message);
+  if (state === st) draw();
 }
 
 async function pickTarget(st: State, org: KnownOrg): Promise<void> {
+  st.picked = org.orgUrl;
   st.target = "loading";
   st.result = undefined;
   draw();
@@ -125,14 +180,37 @@ function draw(): void {
 
 function targetPicker(st: State): HTMLElement {
   const select = h("select", { "aria-label": "Target environment" });
-  select.append(h("option", { value: "" }, st.orgs.length ? "Choose the target environment" : "No other environments known yet: reload the Power Automate tab"));
-  for (const o of st.orgs) {
+  const empty = !st.orgs.length && !st.noDatabase.length;
+  select.append(h("option", { value: "" }, empty ? "No environments found yet: press Refresh list" : "Choose the target environment"));
+  const viewOnly = (o: KnownOrg) => o.canCreateFlows === false;
+  const option = (o: KnownOrg) => {
     const host = new URL(o.orgUrl).hostname;
-    const text = o.displayName ? `${o.displayName}${o.sku ? ` (${o.sku})` : ""} · ${host}` : host;
-    const opt = h("option", { value: o.orgUrl }, text);
-    if (st.target && !(st.target instanceof Error) && st.target !== "loading" && st.target.org.orgUrl === o.orgUrl) opt.selected = true;
-    select.append(opt);
+    const name = o.displayName ? `${o.displayName}${o.sku ? ` (${o.sku})` : ""} · ${host}` : host;
+    const opt = h("option", { value: o.orgUrl }, viewOnly(o) ? `${name} · view only` : name);
+    if (st.picked === o.orgUrl) opt.selected = true;
+    return opt;
+  };
+  // Grouped like Power Automate's own picker: where you can build flows, then the rest.
+  const build = st.orgs.filter((o) => !viewOnly(o));
+  const other = st.orgs.filter(viewOnly);
+  if (other.length) {
+    if (build.length) select.append(h("optgroup", { label: "Build flows" }, ...build.map(option)));
+    select.append(h("optgroup", { label: "Other environments (you may only view flows here)" }, ...other.map(option)));
+  } else {
+    select.append(...build.map(option));
   }
+  if (st.noDatabase.length) {
+    const group = h("optgroup", { label: "No Dataverse database: solution flows can't be copied here" });
+    for (const e of st.noDatabase) group.append(h("option", { value: "", disabled: "" }, `${e.displayName}${e.sku ? ` (${e.sku})` : ""}`));
+    select.append(group);
+  }
+  const picked = st.orgs.find((o) => o.orgUrl === st.picked);
+  const viewOnlyNote =
+    picked && viewOnly(picked)
+      ? h("p", { class: "note warn" }, `Power Automate lists ${picked.displayName ?? "this environment"} under "Other environments": you can view flows there but may not be allowed to create them, so the copy may fail.`)
+      : null;
+  const refresh = button(st.refreshing ? "Refreshing…" : "Refresh list", () => void refreshFromPortal(st));
+  refresh.disabled = !!st.refreshing;
   select.addEventListener("change", () => {
     const org = st.orgs.find((o) => o.orgUrl === select.value);
     if (org) void pickTarget(st, org);
@@ -154,7 +232,8 @@ function targetPicker(st: State): HTMLElement {
     "div",
     { class: "field" },
     h("span", { class: "field-label" }, "Copy to"),
-    select,
+    h("div", { class: "inline" }, select, refresh),
+    viewOnlyNote,
     h("div", { class: "inline" }, input, add),
   );
 }
