@@ -29,7 +29,7 @@ test("finds the steps that use a connector, nested ones included", () => {
 test("explains Excel's dynamic schema 404 on save, with the step", () => {
   const w = explainSaveError(new Error(raw), flow);
   assert.match(w.summary, /Excel Online \(Business\)/);
-  assert.match(w.summary, /can't be found/);
+  assert.match(w.summary, /can't find the file or table/);
   assert.deepEqual(w.steps, ["Get a row"]);
   assert.match(w.todo!, /pick the file and table again/);
 });
