@@ -68,7 +68,8 @@ function makeButton(floating: boolean): HTMLButtonElement {
   b.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    togglePane();
+    // Fails only if the extension was reloaded since the page opened: drop the stale button.
+    togglePane().catch(() => b.remove());
   });
   return b;
 }
