@@ -74,3 +74,34 @@ export async function setDiscoveredEnvironments(list: DiscoveredEnvironment[]): 
   const merged = list.length >= previous.length / 2 ? list : [...list, ...previous.filter((p) => !list.some((l) => l.environmentId === p.environmentId))];
   await chrome.storage.local.set({ [KEY]: merged });
 }
+
+/** How an environment is shown to the user: its friendly name, with the address as detail. */
+export type EnvironmentLabel = { name?: string; sku?: string; host?: string; environmentId?: string };
+
+/** Looks an environment up by ID (or, failing that, by its Dataverse address) in the known list. */
+export async function describeEnvironment(environmentId?: string, orgUrl?: string): Promise<EnvironmentLabel> {
+  const list = await getDiscoveredEnvironments().catch(() => [] as DiscoveredEnvironment[]);
+  const origin = orgUrl ? safeOrigin(orgUrl) : undefined;
+  const hit =
+    (environmentId && list.find((e) => e.environmentId.toLowerCase() === environmentId.toLowerCase())) ||
+    (origin && list.find((e) => e.orgUrl === origin)) ||
+    undefined;
+  const host = hit?.orgUrl ? new URL(hit.orgUrl).hostname : origin ? new URL(origin).hostname : undefined;
+  return { name: hit?.displayName, sku: hit?.sku, host, environmentId: hit?.environmentId ?? environmentId };
+}
+
+/** "Contoso Dev (Sandbox)", or the address, or the short environment ID when nothing better is known. */
+export function environmentText(l: EnvironmentLabel): string {
+  if (l.name) return `${l.name}${l.sku ? ` (${l.sku})` : ""}`;
+  if (l.host) return l.host;
+  if (l.environmentId) return `environment ${l.environmentId.slice(0, 8)}…`;
+  return "this environment";
+}
+
+function safeOrigin(url: string): string | undefined {
+  try {
+    return new URL(url).origin.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}

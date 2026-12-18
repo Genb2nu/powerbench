@@ -4,6 +4,7 @@
 // Both show the JSON editor, the connection references tool and copy to another
 // environment, switched with the tabs at the top.
 
+import { describeEnvironment, environmentText } from "../shared/env-list";
 import { discoverOrgUrl } from "../shared/discover";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
 import { isPowerAutomateHost, parsePage } from "../shared/page";
@@ -176,6 +177,9 @@ async function start(): Promise<void> {
   // Without a Dataverse address the flow is read through Power Automate (My flows).
   const orgUrl = await resolveOrg();
   envEl.textContent = orgUrl ? new URL(orgUrl).hostname : "";
+  void describeEnvironment(environmentId, orgUrl).then((l) => {
+    if (l.name) envEl.textContent = `${environmentText(l)}${l.host ? ` · ${l.host}` : ""}`;
+  });
   // A flow page context, as the side panel's tools expect it.
   const url = `https://make.powerautomate.com/environments/${environmentId}${solutionId ? `/solutions/${solutionId}` : ""}/flows/${flowId}`;
   const page = parsePage(url);

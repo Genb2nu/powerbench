@@ -15,6 +15,7 @@ import { UNSUPPORTED_NOTE } from "../shared/flow/flowapi";
 import { addBackup, listBackups } from "../shared/flow/backups";
 import { validateFlowJson, type Problem } from "../shared/flow/validate";
 import { SignInNeeded } from "../shared/dataverse/client";
+import { envPill } from "../shared/env-pill";
 
 self.MonacoEnvironment = {
   getWorker(_id: string, label: string) {
@@ -107,7 +108,7 @@ function render(
   const meta = h("div", "fe-meta");
   const dirtyPill = h("span", "fe-pill fe-dirty", "Unsaved changes");
   const sub = h("span", "fe-sub");
-  meta.append(h("strong", undefined, flow.name), h("span", "fe-pill", STATE_LABEL[flow.state] ?? `State ${flow.state}`), dirtyPill);
+  meta.append(h("strong", undefined, flow.name), envPill(opts.environmentId, opts.orgUrl), h("span", "fe-pill", STATE_LABEL[flow.state] ?? `State ${flow.state}`), dirtyPill);
   if (myFlow) {
     // Said plainly, every time: this route can break without notice.
     const warn = btn("Unsupported API", () => opts.toast(UNSUPPORTED_NOTE), "fe-pill fe-unsupported");
