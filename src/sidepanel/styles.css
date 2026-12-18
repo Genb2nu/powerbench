@@ -187,3 +187,10 @@ button { font: inherit; color: inherit; }
 .cr-save-error p { margin: 0 0 6px; }
 .cr-save-error details summary { cursor: pointer; font-size: 11px; }
 .cr-raw { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; max-height: 160px; overflow: auto; margin: 6px 0 0; }
+.sp-group { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 10px 4px; background: var(--surface-2); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
+.sp-sites { max-height: 300px; }
+.sp-empty { padding: 8px 10px; margin: 0; }
+.sp-paste { margin-top: 8px; font-size: 12px; }
+.sp-paste summary { cursor: pointer; color: var(--accent); }
+.sp-paste .inline { margin-top: 6px; }
+.sp-change { margin-top: 4px; } .sp-change .sp-crumb { padding: 0; }

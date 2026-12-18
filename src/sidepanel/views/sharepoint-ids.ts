@@ -16,6 +16,11 @@ import {
   rememberSite,
   searchSites,
   SharePointSignIn,
+  allSites,
+  followedSites,
+  knownTenant,
+  rememberTenant,
+  type SiteChoice,
   siteFromUrl,
   driveId,
   type DriveItem,
@@ -40,7 +45,6 @@ type State = {
   item?: ListItem;
   busy?: string;
   error?: Error;
-  found?: { url: string; title: string }[];
 };
 
 let st: State = { path: [] };
@@ -134,46 +138,109 @@ async function draw(): Promise<void> {
   root.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
 }
 
-async function sitePicker(): Promise<HTMLElement> {
-  const input = h("input", { type: "url", placeholder: "Paste a SharePoint site or file link", "aria-label": "SharePoint site address" });
-  if (st.site) input.value = st.site.url;
-  input.addEventListener("keydown", (e) => e.key === "Enter" && void openSite(input.value));
-  const recent = await recentSites();
-  const chips = recent.length
-    ? h(
-        "div",
-        { class: "sp-recent" },
-        ...recent.map((u) => button(u.replace(/^https:\/\//, ""), () => void openSite(u), `chip-btn${st.site?.url === u ? " on" : ""}`)),
-      )
-    : null;
+/** The sites to pick from, kept across site changes. */
+type Catalog = { tenant?: string; followed?: SiteChoice[]; all?: SiteChoice[]; searched?: SiteChoice[]; filter: string; loading?: boolean; error?: Error; loadedFor?: string };
+const cat: Catalog = { filter: "" };
 
-  // Search sites on the tenant last used.
-  let search: HTMLElement | null = null;
-  const origin = recent[0] ? new URL(recent[0]).origin : st.site ? new URL(st.site.url).origin : undefined;
-  if (origin) {
-    const q = h("input", { type: "search", placeholder: `Find a site on ${new URL(origin).hostname}`, "aria-label": "Find a site" });
-    const go = () =>
-      void step("Searching…", async () => {
-        st.found = await searchSites(origin, q.value.trim());
-      });
-    q.addEventListener("keydown", (e) => e.key === "Enter" && go());
-    search = h("div", { class: "inline" }, q, button("Find", go));
+/** Lists the user's sites on the tenant (asks for SharePoint access first if needed: must run from a click). */
+async function listSites(ask: boolean): Promise<void> {
+  if (!cat.tenant) return;
+  try {
+    if (!(await hasSharePointAccess())) {
+      if (!ask) return void draw();
+      if (!(await askSharePointAccess())) return act.toast("Powerbench needs permission to read SharePoint for this.");
+    }
+  } catch (err) {
+    return act.toast((err as Error).message);
   }
-  const found = st.found?.length
-    ? h("div", { class: "sp-found" }, ...st.found.map((f) => button(`${f.title} · ${f.url.replace(/^https:\/\/[^/]+/, "")}`, () => void openSite(f.url), "sp-row")))
-    : st.found
-      ? h("p", { class: "muted" }, "No sites found.")
-      : null;
+  const tenant = cat.tenant;
+  Object.assign(cat, { loading: true, error: undefined, loadedFor: tenant });
+  void draw();
+  const [followed, all] = await Promise.allSettled([followedSites(tenant), allSites(tenant)]);
+  if (cat.tenant !== tenant) return;
+  cat.followed = followed.status === "fulfilled" ? followed.value : [];
+  cat.all = all.status === "fulfilled" ? all.value : [];
+  const failed = [followed, all].find((r): r is PromiseRejectedResult => r.status === "rejected");
+  cat.error = !cat.followed.length && !cat.all.length && failed ? (failed.reason as Error) : undefined;
+  cat.loading = false;
+  void draw();
+}
 
-  return h(
-    "div",
-    { class: "field" },
-    h("span", { class: "field-label" }, "Site"),
-    h("div", { class: "inline" }, input, button("Open", () => void openSite(input.value), "btn primary")),
-    chips,
-    search,
-    found,
-  );
+async function sitePicker(): Promise<HTMLElement> {
+  cat.tenant ??= await knownTenant();
+  // Signed in and allowed already: list straight away, once per tenant.
+  if (cat.tenant && cat.loadedFor !== cat.tenant && !cat.loading && (await hasSharePointAccess())) void listSites(false);
+
+  const head = h("span", { class: "field-label" }, "Site");
+  const parts: (HTMLElement | null)[] = [head];
+
+  if (!cat.tenant) {
+    const t = h("input", { type: "text", placeholder: "contoso.sharepoint.com", "aria-label": "Your SharePoint address" });
+    const go = async () => {
+      try {
+        cat.tenant = await rememberTenant(t.value);
+        await listSites(true);
+      } catch (err) {
+        act.toast((err as Error).message);
+      }
+    };
+    t.addEventListener("keydown", (e) => e.key === "Enter" && void go());
+    parts.push(h("p", { class: "muted" }, "Your SharePoint address, once, so Powerbench can list your sites:"), h("div", { class: "inline" }, t, button("List my sites", () => void go(), "btn primary")));
+  } else if (cat.loadedFor !== cat.tenant || (!cat.loading && !cat.followed && !cat.all)) {
+    parts.push(h("div", { class: "inline" }, button(`List my sites on ${new URL(cat.tenant).hostname}`, () => void listSites(true), "btn primary")));
+  } else if (cat.loading) {
+    parts.push(h("p", { class: "muted" }, "Listing your sites…"));
+  } else {
+    const filter = h("input", { type: "search", placeholder: "Filter, or press Enter to search all of SharePoint", "aria-label": "Find a site", value: cat.filter });
+    const list = h("div", { class: "sp-found sp-sites" });
+    const fill = () => {
+      const f = cat.filter.trim().toLowerCase();
+      const match = (x: SiteChoice) => !f || x.title.toLowerCase().includes(f) || x.url.toLowerCase().includes(f);
+      const row = (x: SiteChoice) =>
+        button(h("span", {}, h("strong", {}, x.title), h("span", { class: "muted" }, ` ${x.url.replace(/^https:\/\/[^/]+/, "") || "/"}`)), () => void openSite(x.url), `sp-row${st.site?.url.toLowerCase() === x.url.toLowerCase() ? " on" : ""}`);
+      const followed = (cat.followed ?? []).filter(match);
+      const fset = new Set(followed.map((x) => x.url.toLowerCase()));
+      const others = [...(cat.searched ?? []), ...(cat.all ?? [])].filter((x, i, arr) => match(x) && !fset.has(x.url.toLowerCase()) && arr.findIndex((y) => y.url.toLowerCase() === x.url.toLowerCase()) === i);
+      const out: HTMLElement[] = [];
+      if (followed.length) out.push(h("div", { class: "sp-group" }, "Sites you follow"), ...followed.map(row));
+      if (others.length) out.push(h("div", { class: "sp-group" }, followed.length ? "Other sites you can open" : "Sites you can open"), ...others.map(row));
+      if (!out.length) out.push(h("p", { class: "muted sp-empty" }, f ? "No site matches. Press Enter to search all of SharePoint." : "No sites found."));
+      list.replaceChildren(...out);
+    };
+    filter.addEventListener("input", () => {
+      cat.filter = filter.value;
+      fill();
+    });
+    filter.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !cat.tenant || !filter.value.trim()) return;
+      void searchSites(cat.tenant, filter.value.trim(), 50).then(
+        (r) => {
+          cat.searched = r;
+          fill();
+        },
+        (err: Error) => act.toast(err.message),
+      );
+    });
+    fill();
+    parts.push(filter, list);
+  }
+  if (cat.error) parts.push(h("p", { class: cat.error instanceof SharePointSignIn ? "note warn" : "note error" }, cat.error.message));
+
+  // Fallback: a site that isn't listed, or a link straight to a file.
+  const input = h("input", { type: "url", placeholder: "Paste a SharePoint site or file link", "aria-label": "SharePoint site address" });
+  input.addEventListener("keydown", (e) => e.key === "Enter" && void openSite(input.value));
+  const paste = h("details", { class: "sp-paste" }, h("summary", {}, "Paste a link instead"), h("div", { class: "inline" }, input, button("Open", () => void openSite(input.value))));
+  if (!cat.tenant) paste.open = true;
+  parts.push(paste);
+  if (cat.tenant) {
+    const change = button("Other SharePoint address", () => {
+      Object.assign(cat, { tenant: undefined, followed: undefined, all: undefined, searched: undefined, loadedFor: undefined });
+      void chrome.storage.local.remove("spTenant");
+      void draw();
+    }, "sp-crumb");
+    parts.push(h("div", { class: "sp-change" }, change));
+  }
+  return h("div", { class: "field" }, ...parts);
 }
 
 function listPicker(): HTMLElement {
@@ -265,7 +332,7 @@ function results(): HTMLElement | null {
     return h(
       "p",
       { class: "muted" },
-      "Paste a link to the SharePoint site (or to any file in it). You get the IDs the Excel Online (Business) and SharePoint connectors use, ready to copy into a Compose or an action.",
+      "Pick a site, then a library and file (or a list). You get the IDs the Excel Online (Business) and SharePoint connectors use, ready to copy into a Compose or an action.",
     );
   }
   let params: Record<string, string> | undefined;
