@@ -4,8 +4,9 @@
 
 import { listConnectionReferences, SignInNeeded, type ConnectionReference } from "../../shared/dataverse/client";
 import { addBackup } from "../../shared/flow/backups";
-import { connectorLabel, groupByConnector, readRefs, repoint, type ConnectorGroup } from "../../shared/flow/connrefs";
-import { openFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
+import { connectorLabel, groupByConnector, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
+import { backupScope, openFlow, saveFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
+import { getDiscoveredEnvironments } from "../../shared/env-list";
 import { envPill } from "../../shared/env-pill";
 import { button, h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
@@ -37,17 +38,7 @@ async function load(root: HTMLElement, orgUrl: string | undefined, environmentId
   root.replaceChildren(h("p", { class: "muted" }, "Loading connection references…"));
   try {
     const flow = await openFlow({ orgUrl, environmentId, flowId });
-    if (flow.source === "flowapi") {
-      root.replaceChildren(
-        h("div", { class: "fe-meta" }, h("strong", {}, flow.name), h("span", { class: "fe-pill" }, STATE_LABEL[flow.state] ?? `State ${flow.state}`)),
-        h(
-          "p",
-          { class: "note" },
-          "This is a My flows flow (not in a solution), so it uses connections directly rather than connection references. Change a step's connection in the designer. Copy to environment can turn it into a solution flow that uses connection references there.",
-        ),
-      );
-      return;
-    }
+    if (flow.source === "flowapi") return void (await loadMyFlow(root, flow, orgUrl, flowId, actions));
     if (!orgUrl) return needOrg?.();
     const groups = groupByConnector(readRefs(flow.json));
     const options = new Map<string, ConnectionReference[] | Error>();
@@ -194,5 +185,136 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
   };
 
   card.append(h("label", { class: "field" }, h("span", { class: "field-label" }, `Use for all ${connectorLabel(g.apiName)} steps`), select), summary, h("div", { class: "actions" }, apply));
+  return card;
+}
+
+// ---------- My flows (outside a solution), saved through the Power Automate API ----------
+
+/**
+ * A My flows flow can use connection references too (Power Automate lists them in its own
+ * Connection references panel) or plain connections. Either way, several developers editing
+ * one flow leave several entries for one connector; this merges them onto one the flow has.
+ */
+async function loadMyFlow(root: HTMLElement, flow: LoadedFlow, orgUrl: string | undefined, flowId: string, actions: ToolActions): Promise<void> {
+  const groups = groupByConnector(readRefs(flow.json));
+  // Display names and owners, when this environment's Dataverse is known (best effort).
+  const org = orgUrl ?? (await getDiscoveredEnvironments()).find((e) => e.environmentId.toLowerCase() === flow.environmentId?.toLowerCase())?.orgUrl;
+  const info = new Map<string, ConnectionReference>();
+  if (org) {
+    await Promise.all(
+      groups
+        .filter((g) => g.references.some((r) => r.logicalName))
+        .map(async (g) => {
+          for (const r of await listConnectionReferences(org, g.apiName).catch(() => [] as ConnectionReference[])) info.set(r.logicalName.toLowerCase(), r);
+        }),
+    );
+  }
+  const dupCount = groups.filter((g) => g.duplicate).length;
+  const head = h(
+    "div",
+    { class: "fe-meta" },
+    h("strong", {}, flow.name),
+    envPill(flow.environmentId, orgUrl),
+    h("span", { class: "fe-pill" }, STATE_LABEL[flow.state] ?? `State ${flow.state}`),
+    h(
+      "span",
+      { class: "fe-sub" },
+      groups.length === 0
+        ? "This flow uses no connectors."
+        : dupCount
+          ? `${dupCount} connector${dupCount > 1 ? "s use" : " uses"} more than one reference or connection.`
+          : "Each connector uses one reference or connection.",
+    ),
+  );
+  const note = h(
+    "p",
+    { class: "note" },
+    "My flows flow (not in a solution), read and saved through the Power Automate API. You can merge a connector's steps onto one reference or connection the flow already uses. To switch to one it doesn't use yet (a service account's, say), point one step at it in the designer first, then merge here.",
+  );
+  root.replaceChildren(head, note, ...groups.map((g) => myFlowCard(root, flow, orgUrl, flowId, g, info, actions)));
+}
+
+function myFlowCard(
+  root: HTMLElement,
+  flow: LoadedFlow,
+  orgUrl: string | undefined,
+  flowId: string,
+  g: ConnectorGroup,
+  info: Map<string, ConnectionReference>,
+  actions: ToolActions,
+): HTMLElement {
+  const label = (r: UsedReference) => {
+    const i = r.logicalName ? info.get(r.logicalName.toLowerCase()) : undefined;
+    return { name: r.logicalName ?? r.connectionName ?? "(no connection)", kind: r.logicalName ? "reference" : "connection", display: i?.displayName, owner: i?.owner };
+  };
+  const rows = g.references.map((r) => {
+    const l = label(r);
+    const meta = [
+      l.display && l.display !== l.name ? l.display : null,
+      l.owner ? `owner ${l.owner}` : null,
+      l.kind === "connection" ? "connection (no reference)" : null,
+      `${r.uses} step${r.uses === 1 ? "" : "s"}`,
+      r.keys.length > 1 ? `under ${r.keys.length} keys (${r.keys.join(", ")})` : null,
+    ].filter(Boolean);
+    const badge = g.duplicate ? "Duplicate" : "OK";
+    return h(
+      "div",
+      { class: "cr-row" },
+      h("div", { class: "cr-text" }, h("code", {}, l.name), h("span", { class: "muted" }, meta.join(" · "))),
+      h("span", { class: `cr-badge cr-${badge.toLowerCase()}` }, badge),
+    );
+  });
+  const card = h(
+    "section",
+    { class: "card cr-card" },
+    h("div", { class: "group-head" }, h("h2", { class: "group-title" }, connectorLabel(g.apiName)), h("span", { class: "group-note" }, g.apiName)),
+    ...rows,
+  );
+  if (!g.duplicate && !g.splitKeys) return card;
+
+  // Start on the one used most, so the button merges the others onto it.
+  const ordered = [...g.references].sort((a, b) => b.uses - a.uses);
+  const select = h("select", { "aria-label": `Keep for all ${connectorLabel(g.apiName)} steps` });
+  for (const r of ordered) {
+    const l = label(r);
+    select.append(h("option", { value: r.keys[0]! }, `${l.display && l.display !== l.name ? `${l.display} · ` : ""}${l.name}${l.owner ? ` · ${l.owner}` : ""} · ${r.uses} step${r.uses === 1 ? "" : "s"}`));
+  }
+  const summary = h("p", { class: "muted cr-summary" });
+  const apply = button("Merge and save", () => void run(), "btn primary");
+  const plan = () => mergeOntoKey(flow.json, g.apiName, select.value);
+  const describe = () => {
+    const p = plan();
+    const steps = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
+    const kept = label(ordered.find((r) => r.keys[0] === select.value)!).name;
+    const parts = [p.changed ? `${steps(p.changed)} move from ${p.from.join(", ")} to ${kept}` : `Stays on ${kept}; only the flow's keys are tidied`];
+    if (p.removed.length) parts.push(`removes ${p.removed.join(", ")} from the flow`);
+    summary.textContent = parts.join(" · ") + ".";
+    apply.disabled = p.moved === 0 && p.removed.length === 0;
+  };
+  select.addEventListener("change", describe);
+  describe();
+
+  const run = async (force = false) => {
+    const p = plan();
+    const live = flow.state === 1 ? " The flow is turned on." : "";
+    if (!force && !confirm(`${summary.textContent}${live}\n\nSave this change to "${flow.name}"? The removed references and connections themselves are not deleted.`)) return;
+    apply.disabled = true;
+    apply.textContent = "Saving…";
+    try {
+      await addBackup(backupScope(flow, orgUrl), flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: flow.json });
+      await saveLoadedFlow(flow, orgUrl, p.json, flow.modifiedOn, force);
+      actions.toast(`Saved. ${connectorLabel(g.apiName)} steps now share one.`);
+      await load(root, orgUrl, flow.environmentId ?? "", flowId, actions);
+    } catch (err) {
+      apply.disabled = false;
+      apply.textContent = "Merge and save";
+      if (err instanceof SaveConflict) {
+        if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
+        return;
+      }
+      actions.toast(`Not saved: ${(err as Error).message}`);
+    }
+  };
+  card.append(h("label", { class: "field" }, h("span", { class: "field-label" }, `Keep for all ${connectorLabel(g.apiName)} steps`), select), summary, h("div", { class: "actions" }, apply));
   return card;
 }
