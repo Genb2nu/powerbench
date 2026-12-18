@@ -10,6 +10,18 @@
   --accent: #0e6e78;
   --accent-ink: #0a535b;
   --accent-soft: #e6f3f4;
+
+  /* Product colours: one place for the launcher's group colours.
+     Each has an ink (icons, text) and a soft tint (hover, chips), checked for
+     at least 4.5:1 contrast of ink on white and on its own tint. */
+  --pa-automate: #0f6cbd;        /* Power Automate blue */
+  --pa-automate-soft: #ebf3fc;
+  --pa-apps: #742774;            /* Power Apps purple */
+  --pa-apps-soft: #f6ecf6;
+  --pa-dataverse: #0b7a3e;       /* Dataverse green */
+  --pa-dataverse-soft: #e8f5ec;
+  --pa-env: var(--accent);       /* Environment: Powerbench teal */
+  --pa-env-soft: var(--accent-soft);
   color-scheme: light;
   font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
@@ -49,8 +61,18 @@ button { font: inherit; color: inherit; }
 .group-note { font-size: 11px; color: var(--muted); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 74px; padding: 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; text-align: center; font-size: 12px; color: var(--ink); }
-.tile .icon { color: var(--accent); }
-.tile:hover, .tile:focus-visible { border-color: var(--accent); background: #f0f8f8; outline: none; }
+.tile .icon { color: var(--group-ink, var(--accent)); }
+.tile:hover, .tile:focus-visible { border-color: var(--group-ink, var(--accent)); background: var(--group-soft, #f0f8f8); outline: none; }
+.tile[data-state="needs-page"]:hover, .tile[data-state="later"]:hover { border-color: var(--line-2); background: var(--surface-2); }
+
+/* Each product group takes its own colour. Unavailable tiles stay grey and dashed. */
+[data-group="power-automate"] { --group-ink: var(--pa-automate); --group-soft: var(--pa-automate-soft); }
+[data-group="power-apps"] { --group-ink: var(--pa-apps); --group-soft: var(--pa-apps-soft); }
+[data-group="dataverse"] { --group-ink: var(--pa-dataverse); --group-soft: var(--pa-dataverse-soft); }
+[data-group="environment"] { --group-ink: var(--pa-env); --group-soft: var(--pa-env-soft); }
+.group-title { display: flex; align-items: center; gap: 6px; }
+.group-title::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--group-ink, var(--accent)); }
+.chip[data-group] { color: var(--group-ink); background: var(--group-soft); }
 .tile[data-state="needs-page"], .tile[data-state="later"] { color: var(--muted); border-style: dashed; border-color: var(--line-2); }
 .tile[data-state="needs-page"] .icon, .tile[data-state="later"] .icon { color: var(--faint); }
 .hint { font-size: 12px; color: var(--muted); margin: 0; }

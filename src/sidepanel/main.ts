@@ -182,7 +182,7 @@ function renderTiles(container: HTMLElement): void {
     });
     return h(
       "section",
-      { class: "group", "aria-label": g.title },
+      { class: "group", "aria-label": g.title, "data-group": g.id },
       h("div", { class: "group-head" }, h("h2", { class: "group-title" }, g.title), note ? h("span", { class: "group-note" }, note) : null),
       h("div", { class: "tiles" }, ...tiles),
     );
@@ -205,6 +205,7 @@ function renderView(view: ViewId): void {
   const info = VIEW_INFO[view];
   toolNameEl.textContent = info.label;
   toolGroupEl.textContent = GROUP_TITLES[info.group];
+  toolGroupEl.dataset.group = info.group;
 
   if (view === "api-viewer") {
     mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
