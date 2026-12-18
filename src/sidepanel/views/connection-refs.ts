@@ -7,6 +7,8 @@ import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, danglingSteps, groupByConnector, mergeAll, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
 import { explainSaveError } from "../../shared/flow/save-errors";
 import { saveAllOrNothing, SaveRefused } from "../../shared/flow/safe-save";
+import { checkExcelStep, excelSteps } from "../../shared/flow/excel-check";
+import { askSharePointAccess } from "../../shared/sharepoint";
 import { backupScope, openFlow, saveFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
 import { getDiscoveredEnvironments } from "../../shared/env-list";
 import { envPill } from "../../shared/env-pill";
@@ -186,7 +188,7 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;
       }
-      showSaveError(card, err as Error, p.json);
+      showSaveError(card, err as Error, p.json, data.flow.environmentId);
     }
   };
 
@@ -289,7 +291,7 @@ function allAtOnceCard(root: HTMLElement, flow: LoadedFlow, orgUrl: string | und
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;
       }
-      showSaveError(card, err as Error, p.json);
+      showSaveError(card, err as Error, p.json, flow.environmentId);
     }
   };
   return card;
@@ -382,7 +384,7 @@ function myFlowCard(
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;
       }
-      showSaveError(card, err as Error, p.json);
+      showSaveError(card, err as Error, p.json, flow.environmentId);
     }
   };
   card.append(h("label", { class: "field" }, h("span", { class: "field-label" }, `Keep for all ${connectorLabel(g.apiName)} steps`), select), summary, h("div", { class: "actions" }, apply));
@@ -453,14 +455,45 @@ const OUTCOME: Record<SaveRefused["outcome"], string> = {
   unknown: "Powerbench couldn't read the flow again to check it. Reload this tab before trying again.",
 };
 
+/** "Check the Excel step": looks the file, table and connection up and says which one is missing. */
+function excelCheck(json: string, environmentId: string | undefined): HTMLElement {
+  const out = h("div", { class: "cr-excel-check" });
+  const go = button("Check the Excel step", () => void run(), "btn");
+  const run = async () => {
+    // Asked inside the click (Chrome needs that); reading the file needs SharePoint access.
+    if (!(await askSharePointAccess().catch(() => false))) {
+      out.replaceChildren(h("p", {}, "Powerbench needs access to SharePoint to look the file up. Allow it when Chrome asks, then check again."));
+      return;
+    }
+    go.disabled = true;
+    go.textContent = "Checking…";
+    out.replaceChildren();
+    for (const step of excelSteps(json)) {
+      const r = await checkExcelStep(step, json, environmentId);
+      const mark = (ok: boolean | null) => (ok === true ? "✓" : ok === false ? "✗" : "?");
+      out.append(
+        h("p", {}, h("strong", {}, r.step)),
+        h("p", {}, `${mark(r.file.ok)} File: ${r.file.text}`),
+        h("p", {}, `${mark(r.table.ok)} Table: ${r.table.text}`),
+        h("p", {}, `${mark(r.connection.ok)} Connection: ${r.connection.text}`),
+        h("p", {}, h("strong", {}, r.verdict)),
+      );
+    }
+    go.disabled = false;
+    go.textContent = "Check again";
+  };
+  return h("div", {}, h("div", { class: "actions" }, go), out);
+}
+
 /** A save Power Automate refused, said plainly in the card (not a raw API dump in a toast). */
-function showSaveError(card: HTMLElement, err: Error, json: string): void {
+function showSaveError(card: HTMLElement, err: Error, json: string, environmentId?: string): void {
   card.querySelector(".cr-save-error")?.remove();
   const why = explainSaveError(err instanceof SaveRefused ? err.original : err, json);
   const box = h("div", { class: "note error cr-save-error" }, h("p", {}, h("strong", {}, "Not saved. "), why.summary));
   if (err instanceof SaveRefused) box.append(h("p", {}, h("strong", {}, OUTCOME[err.outcome])));
   if (why.steps.length) box.append(h("p", {}, `Step${why.steps.length > 1 ? "s" : ""} to check: `, h("strong", {}, why.steps.join(", "))));
   if (why.todo) box.append(h("p", {}, why.todo));
+  if (/excelonlinebusiness/i.test(err.message) && excelSteps(json).length) box.append(excelCheck(json, environmentId));
   const details = h("details", {}, h("summary", {}, "Power Automate's message"), h("pre", { class: "cr-raw" }, err.message));
   box.append(details);
   card.append(box);

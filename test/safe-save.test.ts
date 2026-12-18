@@ -128,3 +128,22 @@ test("the real Award Data Load export: only List_rows_1 moves, Excel untouched",
   assert.deepEqual(danglingSteps(p.json), []);
   assert.deepEqual(JSON.parse(p.json).properties.connectionReferences, JSON.parse(real).properties.connectionReferences);
 });
+
+test("sameFlow ignores fields Power Automate fills in itself", () => {
+  const b = JSON.parse(flow);
+  b.properties.connectionReferences[`${XL}-1`].iconUri = "https://other/icon.png";
+  b.properties.connectionReferences[`${XL}-1`].isProcessSimpleApiReferenceConversionAlreadyDone = true;
+  assert.ok(sameFlow(JSON.stringify(b), flow));
+  b.properties.connectionReferences[`${XL}-1`].connectionName = "another-connection";
+  assert.ok(!sameFlow(JSON.stringify(b), flow));
+});
+
+test("saveAllOrNothing: refused, re-read differs only in descriptive fields -> unchanged, no put-back", async () => {
+  const final = mergeAll(flow, { [DV]: `${DV}-1`, [XL]: `${XL}-1` }).json;
+  const svc = fakeService(flow, () => true, false);
+  const noisy = JSON.parse(flow);
+  noisy.properties.connectionReferences[`${DV}-1`].iconUri = "x";
+  svc.deps.read = async () => JSON.stringify(noisy);
+  await assert.rejects(saveAllOrNothing(svc.deps, flow, final, "t0"), (e: unknown) => e instanceof SaveRefused && e.outcome === "unchanged");
+  assert.equal(svc.sent.length, 1);
+});

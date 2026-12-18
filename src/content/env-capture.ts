@@ -119,9 +119,13 @@ async function listEnvironments(): Promise<void> {
 // Only these calls are made for the extension: one flow, read or saved.
 const FLOW_PATH_RE = /^\/providers\/Microsoft\.ProcessSimple\/environments\/[A-Za-z0-9._%-]+\/flows\/[0-9a-fA-F-]{36}\?api-version=[0-9-]+$/;
 
+// And, read only: one connection (to say which account a step's connection signs in as, and its status).
+const CONNECTION_PATH_RE = /^\/providers\/Microsoft\.PowerApps\/apis\/shared_[a-z0-9]+\/connections\/[A-Za-z0-9-]+\?api-version=[0-9-]+&\$filter=environment%20eq%20'[A-Za-z0-9-]+'$/;
+
 async function flowCall(id: number, method: string, path: string, body: unknown): Promise<void> {
   const reply = (r: Record<string, unknown>) => send({ type: "flow-api-result", id, ...r });
-  if (!FLOW_PATH_RE.test(path) || (method !== "GET" && method !== "PATCH")) return reply({ ok: false, reason: "not-allowed" });
+  const allowed = (FLOW_PATH_RE.test(path) && (method === "GET" || method === "PATCH")) || (CONNECTION_PATH_RE.test(path) && method === "GET");
+  if (!allowed) return reply({ ok: false, reason: "not-allowed" });
   if (!flowAuth) return reply({ ok: false, reason: "not-signed-in-yet" });
   try {
     const res = await originalFetch.call(window, flowAuth.origin + path, {
