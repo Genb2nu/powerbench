@@ -15,6 +15,8 @@ const MIN_PX = 420;
 const DEFAULT_FRACTION = 0.64;
 
 const BRAND = "#0e6e78";
+/** Power Automate blue, as the designer's toolbar icons and our Power Automate group use. */
+const PA_BLUE = "#0f6cbd";
 const CODE_ICON =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/></svg>';
 
@@ -46,24 +48,27 @@ function makeButton(floating: boolean): HTMLButtonElement {
   b.type = "button";
   b.title = "Edit this flow's JSON in Powerbench";
   b.setAttribute("aria-label", "Open the flow JSON in Powerbench");
-  b.innerHTML = `${CODE_ICON}<span>JSON</span>`;
+  // Looks like the designer's own toolbar buttons: no border, blue icon, dark label.
+  b.innerHTML = `<span style="display:inline-flex;color:${PA_BLUE}">${CODE_ICON}</span><span>JSON</span>`;
   Object.assign(b.style, {
     display: "inline-flex",
     alignItems: "center",
     gap: "6px",
     height: "32px",
-    padding: "0 10px",
-    margin: "0 4px",
-    border: `1px solid ${BRAND}`,
-    borderRadius: "6px",
-    background: "#ffffff",
-    color: BRAND,
-    font: '600 13px "Segoe UI", system-ui, sans-serif',
+    padding: "0 8px",
+    margin: "0 2px",
+    border: "1px solid transparent",
+    borderRadius: "4px",
+    background: "transparent",
+    color: "#242424",
+    font: '400 14px "Segoe UI", "Segoe UI Web (West European)", system-ui, sans-serif',
     cursor: "pointer",
     flexShrink: "0",
   } satisfies Partial<CSSStyleDeclaration>);
+  b.addEventListener("pointerenter", () => (b.style.background = "#f5f5f5"));
+  b.addEventListener("pointerleave", () => (b.style.background = floating ? "#ffffff" : "transparent"));
   if (floating) {
-    Object.assign(b.style, { position: "fixed", top: "60px", right: "16px", zIndex: "2147483000", boxShadow: "0 2px 8px rgb(0 0 0 / 0.15)" });
+    Object.assign(b.style, { position: "fixed", top: "60px", right: "16px", zIndex: "2147483000", background: "#ffffff", border: "1px solid #d1d1d1", boxShadow: "0 2px 8px rgb(0 0 0 / 0.15)" });
   }
   b.addEventListener("click", (e) => {
     e.preventDefault();
