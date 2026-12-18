@@ -83,5 +83,8 @@
         "https://make.high.powerautomate.us/*"
       ]
     }
+  ],
+  "optional_host_permissions": [
+    "https://*.sharepoint.com/*"
   ]
 }

@@ -4,6 +4,7 @@
 // Both show the JSON editor, the connection references tool and copy to another
 // environment, switched with the tabs at the top.
 
+import { mountSharePointIds } from "../sidepanel/views/sharepoint-ids";
 import { describeEnvironment, environmentText } from "../shared/env-list";
 import { discoverOrgUrl } from "../shared/discover";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
@@ -81,16 +82,17 @@ async function resolveOrg(): Promise<string | undefined> {
 
 // ---------- views ----------
 
-type Tab = "json" | "connection-refs" | "copy-env";
+type Tab = "json" | "connection-refs" | "copy-env" | "sharepoint";
 const TABS: [Tab, string][] = [
   ["json", "JSON"],
   ["connection-refs", "Connection references"],
   ["copy-env", "Copy to environment"],
+  ["sharepoint", "SharePoint IDs"],
 ];
 
 let situation: Situation;
 let current: Tab = "json";
-let editor: { dispose(): void; dirty(): boolean } | undefined;
+let editor: { dispose(): void; dirty(): boolean; insert(text: string): boolean } | undefined;
 const nav = h("nav", { class: "pane-tabs", role: "tablist", "aria-label": "Flow tools" });
 const jsonView = h("div", { class: "fe-host" });
 const otherView = h("div", { class: "pane-view" });
@@ -130,7 +132,8 @@ function show(tab: Tab): void {
   otherView.hidden = tab === "json";
   if (tab === "json") {
     // Another tool may have saved the flow: reload it, unless there are edits here to keep.
-    if (from !== "json") {
+    // Coming back from SharePoint IDs changes nothing in the flow: keep the editor as it is.
+    if (from !== "json" && from !== "sharepoint") {
       if (editor?.dirty()) toast("Kept your unsaved edits. Save will warn you if the flow changed meanwhile.");
       else void editorModule.then(mountEditor);
     }
@@ -139,7 +142,15 @@ function show(tab: Tab): void {
   // Fresh each time, so the tool reads the flow as it is now.
   otherView.replaceChildren();
   if (tab === "connection-refs") mountConnectionRefs(otherView, situation, actions, start);
+  else if (tab === "sharepoint") mountSharePointIds(otherView, actions, insertInJson);
   else mountCopyEnv(otherView, situation, actions, start);
+}
+
+/** From SharePoint IDs: back to the JSON tab with the block at the cursor. */
+function insertInJson(text: string): void {
+  show("json");
+  if (editor?.insert(text)) toast("Inserted at the cursor. Save when you're ready.");
+  else void copy(text, "The editor isn't ready yet, so the block was copied instead.");
 }
 
 // ---------- inside the designer pane: Full width and Close sit in the tab row ----------
@@ -164,7 +175,7 @@ function paneControls(): HTMLElement {
 // The designer page asks to switch tabs (side panel tiles) or reports a resize.
 window.addEventListener("message", (e: MessageEvent) => {
   if (!pane || e.source !== window.parent || e.origin !== parentOrigin) return;
-  if (e.data?.type === "powerbench:show" && (e.data.tab === "json" || e.data.tab === "connection-refs" || e.data.tab === "copy-env")) show(e.data.tab);
+  if (e.data?.type === "powerbench:show" && (e.data.tab === "json" || e.data.tab === "connection-refs" || e.data.tab === "copy-env" || e.data.tab === "sharepoint")) show(e.data.tab);
   if (e.data?.type === "powerbench:full") setFull(!!e.data.full, false);
 });
 
@@ -197,7 +208,7 @@ async function start(): Promise<void> {
   current = "json";
   show("json");
   const first = q.get("tab");
-  if (first === "connection-refs" || first === "copy-env") show(first);
+  if (first === "connection-refs" || first === "copy-env" || first === "sharepoint") show(first);
   void editorModule.then(mountEditor, (err: Error) =>
     jsonView.replaceChildren(h("p", { class: "note error" }, `Could not load the editor: ${err.message}`)),
   );
