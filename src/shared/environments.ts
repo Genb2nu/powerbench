@@ -23,7 +23,7 @@ export async function setEnvironmentUrl(environmentId: string, orgUrl: string): 
 
 const EXTRA_KEY = "otherOrgUrls";
 
-export type KnownOrg = { orgUrl: string; environmentId?: string; displayName?: string; sku?: string };
+export type KnownOrg = { orgUrl: string; environmentId?: string; displayName?: string; sku?: string; canCreateFlows?: boolean };
 
 /** Every Dataverse address Powerbench knows: per environment, plus ones typed in for copying. */
 export async function getKnownOrgs(): Promise<KnownOrg[]> {
@@ -33,8 +33,9 @@ export async function getKnownOrgs(): Promise<KnownOrg[]> {
   for (const env of await getDiscoveredEnvironments()) {
     if (!env.orgUrl) continue; // no Dataverse database: nothing to copy a solution flow into
     const same = out.find((o) => o.orgUrl === env.orgUrl);
-    if (same) Object.assign(same, { environmentId: env.environmentId, displayName: env.displayName, sku: env.sku });
-    else out.push({ orgUrl: env.orgUrl, environmentId: env.environmentId, displayName: env.displayName, sku: env.sku });
+    const info = { environmentId: env.environmentId, displayName: env.displayName, sku: env.sku, canCreateFlows: env.canCreateFlows };
+    if (same) Object.assign(same, info);
+    else out.push({ orgUrl: env.orgUrl, ...info });
   }
   for (const url of extra) if (!out.some((o) => o.orgUrl === url)) out.push({ orgUrl: url });
   const label = (o: KnownOrg) => (o.displayName ?? new URL(o.orgUrl).hostname).toLowerCase();

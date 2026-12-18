@@ -54,18 +54,70 @@ for (const ms of [1000, 3000, 5000]) setTimeout(() => alive() && ensureButton(),
 // at document start, before any of the portal's own scripts can run. Only that port is
 // listened to afterwards, so other scripts in the page can't post environments to us.
 // The data is re-parsed here: only *.crm*.dynamics.com addresses are kept.
+
+export type ListReply = { ok: boolean; count?: number; reason?: string };
+
+let port: MessagePort | undefined;
+let waiting: ((r: ListReply) => void) | undefined;
+
+async function store(json: unknown): Promise<number> {
+  const envs = parseEnvironmentList(json);
+  if (!envs.length) return 0;
+  await setDiscoveredEnvironments(envs);
+  const known = await getEnvironmentUrls();
+  for (const env of envs) if (env.orgUrl && !known[env.environmentId]) await setEnvironmentUrl(env.environmentId, env.orgUrl);
+  return envs.length;
+}
+
 function onPort(e: MessageEvent): void {
   if (e.source !== window || e.data?.type !== "powerbench:port" || !e.ports[0]) return;
   window.removeEventListener("message", onPort);
-  e.ports[0].onmessage = (m: MessageEvent) => {
+  port = e.ports[0];
+  port.onmessage = (m: MessageEvent) => {
     if (!alive()) return stop();
-    const envs = parseEnvironmentList(m.data);
-    if (!envs.length) return;
+    const d = m.data as { type?: string; source?: string; ok?: boolean; reason?: string; json?: unknown };
+    if (d?.type !== "environments") return;
     void (async () => {
-      await setDiscoveredEnvironments(envs);
-      const known = await getEnvironmentUrls();
-      for (const env of envs) if (env.orgUrl && !known[env.environmentId]) await setEnvironmentUrl(env.environmentId, env.orgUrl);
-    })().catch(() => undefined);
+      const count = d.ok === false ? 0 : await store(d.json).catch(() => 0);
+      if (d.source === "api" && waiting) {
+        const done = waiting;
+        waiting = undefined;
+        done(d.ok === false ? { ok: false, reason: d.reason } : count ? { ok: true, count } : { ok: false, reason: "empty" });
+      }
+    })();
   };
 }
 window.addEventListener("message", onPort);
+
+/** Asks the page script to call the environment list API now. */
+function listNow(): Promise<ListReply> {
+  if (!port) return Promise.resolve({ ok: false, reason: "not-ready" });
+  return new Promise((resolve) => {
+    waiting?.({ ok: false, reason: "superseded" });
+    waiting = resolve;
+    port!.postMessage({ type: "list-environments" });
+    setTimeout(() => {
+      if (waiting === resolve) {
+        waiting = undefined;
+        resolve({ ok: false, reason: "timeout" });
+      }
+    }, 10000);
+  });
+}
+
+// The side panel's Refresh list asks here.
+chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, reply) => {
+  if (msg?.type !== "powerbench:list-environments") return false;
+  void listNow().then(reply);
+  return true;
+});
+
+// Refresh the list on every Power Automate visit, once the portal has signed in to its API.
+void (async () => {
+  for (const wait of [4000, 8000, 15000]) {
+    await new Promise((r) => setTimeout(r, wait));
+    if (!alive()) return;
+    const r = await listNow();
+    if (r.ok || (r.reason !== "not-signed-in-yet" && r.reason !== "not-ready")) return;
+  }
+})();

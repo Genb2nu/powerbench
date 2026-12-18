@@ -12,9 +12,20 @@ export type DiscoveredEnvironment = {
   orgUrl?: string;
   /** Production, Sandbox, Developer, Trial, Default… */
   sku?: string;
+  /**
+   * False when the list says the user can't create flows here (the portal's "Other
+   * environments"); undefined when the list doesn't say.
+   */
+  canCreateFlows?: boolean;
 };
 
 /** URL of an environment *list* call (not a single environment). */
+/** Hosts of the Flow service API the portal calls (commercial, regional and US government clouds). */
+export const FLOW_API_HOST_RE = /^(?:[a-z0-9-]+\.)?api\.flow\.microsoft\.com$|^(?:[a-z0-9-]+\.)?(?:gov|high)\.api\.flow\.microsoft\.us$/i;
+
+/** The environment list as the portal's picker loads it, with the user's permissions. */
+export const ENV_LIST_PATH = "/providers/Microsoft.ProcessSimple/environments?api-version=2016-11-01&$expand=properties.permissions";
+
 export const ENV_LIST_URL_RE = /\/providers\/Microsoft\.(?:ProcessSimple|PowerApps|BusinessAppPlatform)(?:\/scopes\/admin)?\/environments\/?(?:\?|$)/i;
 
 type RawEnv = {
@@ -23,6 +34,7 @@ type RawEnv = {
     displayName?: string;
     environmentSku?: string;
     linkedEnvironmentMetadata?: { instanceUrl?: string };
+    permissions?: Record<string, unknown>;
   };
 };
 
@@ -39,7 +51,11 @@ export function parseEnvironmentList(json: unknown): DiscoveredEnvironment[] {
     } catch {
       /* no Dataverse */
     }
-    out.push({ environmentId: e.name, displayName: e.properties?.displayName || e.name, orgUrl, sku: e.properties?.environmentSku });
+    const perms = e.properties?.permissions;
+    const canCreateFlows = perms && typeof perms === "object" ? Object.keys(perms).some((k) => /^createflows?$/i.test(k)) : undefined;
+    const env: DiscoveredEnvironment = { environmentId: e.name, displayName: e.properties?.displayName || e.name, orgUrl, sku: e.properties?.environmentSku };
+    if (canCreateFlows !== undefined) env.canCreateFlows = canCreateFlows;
+    out.push(env);
   }
   return out;
 }
