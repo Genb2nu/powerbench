@@ -319,11 +319,24 @@ export function withKeysKept(merged: string, before: string): string {
   return JSON.stringify(m, null, 2);
 }
 
-/** Same connection list and steps (ignores formatting and key order). */
+/**
+ * Same steps and same connection behind each key. Ignores formatting, key order and the
+ * descriptive fields Power Automate fills in itself (icon, display name, tier...), which can
+ * differ between two reads of an unchanged flow.
+ */
 export function sameFlow(a: string, b: string): boolean {
   const pick = (j: string) => {
     const p = JSON.parse(j).properties ?? {};
-    return canon({ connectionReferences: p.connectionReferences ?? {}, definition: p.definition ?? {} });
+    const refs: Json = {};
+    for (const [k, r] of Object.entries((p.connectionReferences ?? {}) as Json)) {
+      refs[k] = {
+        connection: r?.connectionName ?? r?.connection?.name ?? null,
+        reference: logicalNameOf(r),
+        source: String(r?.source ?? r?.runtimeSource ?? "").toLowerCase(),
+        api: apiNameOf(k, r).toLowerCase(),
+      };
+    }
+    return canon({ refs, definition: p.definition ?? {} });
   };
   return pick(a) === pick(b);
 }

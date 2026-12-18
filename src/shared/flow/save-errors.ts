@@ -45,11 +45,11 @@ export function explainSaveError(err: Error, json: string): SaveErrorExplained {
     const missing = /notfound|itemNotFound|404/i.test(`${status} ${msg}`);
     return {
       summary: missing
-        ? `Power Automate re-checks each ${name} step when a flow is saved, and it can't find the file or table that step points to (${op}: not found). The merge itself didn't cause this. The same check runs on any save of this flow, so a save from the designer is likely to be refused too until that step is fixed.`
+        ? `Power Automate re-checks each ${name} step when a flow is saved, and its check couldn't find the file or table that step points to (${op}: not found), so it refused the whole save.`
         : `Power Automate re-checks each ${name} step when a flow is saved, and that check failed (${op}: ${status}).`,
       steps,
       todo: missing
-        ? `Open ${steps.length === 1 ? "that step" : "those steps"} in the designer and pick the file and table again (it may have been moved, renamed or deleted, or the connection's account can't see it), save, then merge here again. SharePoint IDs can give you the current file and table values.`
+        ? `The file or table may have been moved, renamed or deleted, or the step's connection can't see it.${api === "excelonlinebusiness" ? " Check the Excel step below says which." : ""}`
         : "Open the step in the designer, check its inputs, save, then try again.",
     };
   }

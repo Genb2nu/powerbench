@@ -66,9 +66,12 @@ async function checkAndRestore(deps: SaveDeps, before: string): Promise<RefusedO
   if (sameFlow(now, before)) return "unchanged";
   try {
     await deps.save(before, "", true);
-    const again = await deps.read();
-    return sameFlow(again, before) ? "restored" : "changed";
   } catch {
-    return "changed";
+    /* the put-back can be refused by the same check: look at what is there now */
+  }
+  try {
+    return sameFlow(await deps.read(), before) ? "restored" : "changed";
+  } catch {
+    return "unknown";
   }
 }
