@@ -12,6 +12,7 @@ import "./flow-editor.css";
 import { buildOutline, flatten, itemAt, itemJson, type OutlineItem } from "../shared/flow/outline";
 import { backupScope, openFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../shared/flow/load";
 import { UNSUPPORTED_NOTE } from "../shared/flow/flowapi";
+import { explainSaveError } from "../shared/flow/save-errors";
 import { addBackup, listBackups } from "../shared/flow/backups";
 import { validateFlowJson, type Problem } from "../shared/flow/validate";
 import { SignInNeeded } from "../shared/dataverse/client";
@@ -214,7 +215,8 @@ function render(
           return save(true);
         }
       } else {
-        opts.toast(`Not saved: ${(err as Error).message}`);
+        const why = explainSaveError(err as Error, json);
+        opts.toast(`Not saved. ${why.summary}${why.steps.length ? ` Step: ${why.steps.join(", ")}.` : ""}${why.todo ? ` ${why.todo}` : ""}`);
       }
     } finally {
       saving = false;

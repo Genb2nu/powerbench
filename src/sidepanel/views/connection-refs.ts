@@ -5,6 +5,7 @@
 import { listConnectionReferences, SignInNeeded, type ConnectionReference } from "../../shared/dataverse/client";
 import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, groupByConnector, mergeOntoKey, readRefs, repoint, type ConnectorGroup, type UsedReference } from "../../shared/flow/connrefs";
+import { explainSaveError } from "../../shared/flow/save-errors";
 import { backupScope, openFlow, saveFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
 import { getDiscoveredEnvironments } from "../../shared/env-list";
 import { envPill } from "../../shared/env-pill";
@@ -75,7 +76,7 @@ function draw(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, a
       groups.length === 0
         ? "This flow uses no connection references."
         : dupCount
-          ? `${dupCount} connector${dupCount > 1 ? "s use" : " uses"} more than one reference.`
+          ? `${dupCount} connector${dupCount > 1 ? "s are" : " is"} used through more than one reference. You can merge each onto one.`
           : "Each connector uses one reference.",
     ),
   );
@@ -95,12 +96,12 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
       `${r.uses} step${r.uses === 1 ? "" : "s"}`,
       r.keys.length > 1 ? `under ${r.keys.length} keys in the flow (${r.keys.join(", ")})` : null,
     ].filter(Boolean);
-    const badge = !info && Array.isArray(opts) ? "Not found" : g.duplicate ? "Duplicate" : "OK";
+    const badge = !info && Array.isArray(opts) ? "Not found" : g.duplicate ? "Can merge" : "OK";
     return h(
       "div",
       { class: "cr-row" },
       h("div", { class: "cr-text" }, h("code", {}, r.logicalName ?? "(no reference)"), h("span", { class: "muted" }, meta.join(" · "))),
-      h("span", { class: `cr-badge cr-${badge.replace(" ", "-").toLowerCase()}` }, badge),
+      h("span", { class: `cr-badge ${badge === "Not found" ? "cr-not-found" : g.duplicate ? "cr-duplicate" : "cr-ok"}` }, badge),
     );
   });
 
@@ -180,7 +181,7 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;
       }
-      actions.toast(`Not saved: ${(err as Error).message}`);
+      showSaveError(card, err as Error, p.json);
     }
   };
 
@@ -222,7 +223,7 @@ async function loadMyFlow(root: HTMLElement, flow: LoadedFlow, orgUrl: string | 
       groups.length === 0
         ? "This flow uses no connectors."
         : dupCount
-          ? `${dupCount} connector${dupCount > 1 ? "s use" : " uses"} more than one reference or connection.`
+          ? `${dupCount} connector${dupCount > 1 ? "s are" : " is"} used through more than one reference or connection. You can merge each onto one.`
           : "Each connector uses one reference or connection.",
     ),
   );
@@ -256,12 +257,12 @@ function myFlowCard(
       `${r.uses} step${r.uses === 1 ? "" : "s"}`,
       r.keys.length > 1 ? `under ${r.keys.length} keys (${r.keys.join(", ")})` : null,
     ].filter(Boolean);
-    const badge = g.duplicate ? "Duplicate" : "OK";
+    const badge = g.duplicate ? "Can merge" : "OK";
     return h(
       "div",
       { class: "cr-row" },
       h("div", { class: "cr-text" }, h("code", {}, l.name), h("span", { class: "muted" }, meta.join(" · "))),
-      h("span", { class: `cr-badge cr-${badge.toLowerCase()}` }, badge),
+      h("span", { class: `cr-badge ${g.duplicate ? "cr-duplicate" : "cr-ok"}` }, badge),
     );
   });
   const card = h(
@@ -312,9 +313,21 @@ function myFlowCard(
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;
       }
-      actions.toast(`Not saved: ${(err as Error).message}`);
+      showSaveError(card, err as Error, p.json);
     }
   };
   card.append(h("label", { class: "field" }, h("span", { class: "field-label" }, `Keep for all ${connectorLabel(g.apiName)} steps`), select), summary, h("div", { class: "actions" }, apply));
   return card;
+}
+
+/** A save Power Automate refused, said plainly in the card (not a raw API dump in a toast). */
+function showSaveError(card: HTMLElement, err: Error, json: string): void {
+  card.querySelector(".cr-save-error")?.remove();
+  const why = explainSaveError(err, json);
+  const box = h("div", { class: "note error cr-save-error" }, h("p", {}, h("strong", {}, "Not saved. "), why.summary));
+  if (why.steps.length) box.append(h("p", {}, `Step${why.steps.length > 1 ? "s" : ""} to check: `, h("strong", {}, why.steps.join(", "))));
+  if (why.todo) box.append(h("p", {}, why.todo));
+  const details = h("details", {}, h("summary", {}, "Power Automate's message"), h("pre", { class: "cr-raw" }, err.message));
+  box.append(details);
+  card.append(box);
 }
