@@ -11,6 +11,7 @@ import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
 import { mountConnectionRefs } from "./views/connection-refs";
 import { mountCopyEnv } from "./views/copy-env";
+import { mountSharePointIds } from "./views/sharepoint-ids";
 import { mountFlowEditorView, unmountFlowEditor } from "./views/flow-editor-view";
 import {
   GROUP_TITLES,
@@ -200,6 +201,7 @@ const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }>
   "connection-refs": { label: "Connection references", group: "power-automate", next: "" },
   "copy-env": { label: "Copy to another environment", group: "power-automate", next: "" },
   "api-viewer": { label: "API viewer", group: "dataverse", next: "" },
+  "sharepoint-ids": { label: "SharePoint IDs", group: "power-automate", next: "" },
 };
 
 function renderView(view: ViewId): void {
@@ -210,6 +212,10 @@ function renderView(view: ViewId): void {
 
   if (view === "api-viewer") {
     mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
+  if (view === "sharepoint-ids") {
+    mountSharePointIds(bodyEl, actions);
     return;
   }
   if (view === "copy-env") {

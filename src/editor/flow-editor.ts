@@ -44,7 +44,7 @@ export type FlowEditorOptions = {
 const OUTLINE_KEY = "editorOutlineShown";
 
 /** dirty: the editor holds changes that are not saved to the flow. */
-export type Handle = { dispose(): void; dirty(): boolean };
+export type Handle = { dispose(): void; dirty(): boolean; /** Puts text at the cursor; false before the flow has loaded. */ insert(text: string): boolean };
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const el = document.createElement(tag);
@@ -84,6 +84,15 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
 
   return {
     dirty: () => isDirty(),
+    insert(text) {
+      if (!editor) return false;
+      const sel = editor.getSelection();
+      if (!sel) return false;
+      editor.executeEdits("powerbench-insert", [{ range: sel, text, forceMoveMarkers: true }]);
+      editor.pushUndoStop();
+      editor.focus();
+      return true;
+    },
     dispose() {
       disposed = true;
       editor?.getModel()?.dispose();

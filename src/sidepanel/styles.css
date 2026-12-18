@@ -163,3 +163,24 @@ button { font: inherit; color: inherit; }
 .route-name { font-size: 13px; overflow-wrap: anywhere; }
 .route-detail { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .route-arrow { align-self: center; font-size: 18px; color: var(--muted); }
+
+/* SharePoint IDs */
+.sp { display: flex; flex-direction: column; gap: 12px; }
+.sp-recent { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip-btn { font-size: 11px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); border-radius: 999px; padding: 2px 9px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-btn:hover, .chip-btn.on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); }
+.sp-found, .sp-list { display: flex; flex-direction: column; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; }
+.sp-row { text-align: left; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); padding: 6px 10px; font-size: 12px; cursor: pointer; color: var(--ink); overflow-wrap: anywhere; }
+.sp-row:last-child { border-bottom: 0; }
+.sp-row:hover { background: var(--surface-2); }
+.sp-row.on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.sp-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; }
+.sp-crumb { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0 2px; font-size: 12px; }
+.sp-crumb:hover { text-decoration: underline; }
+.sp-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin-top: 8px; }
+.sp-k { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.sp-v { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; background: var(--surface-2); border-radius: 4px; padding: 3px 6px; overflow-wrap: anywhere; user-select: all; }
+.sp-copy { padding: 2px 10px; font-size: 11px; }
+.sp-json { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-out .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pane-view .sp { max-width: 980px; }

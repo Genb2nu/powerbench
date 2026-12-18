@@ -49,7 +49,7 @@ async function openInPage(s: Situation, tab: string): Promise<boolean> {
   }
 }
 
-export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer";
+export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer" | "sharepoint-ids";
 
 export type Tool = {
   id: string;
@@ -94,6 +94,16 @@ export const TOOLS: Tool[] = [
     group: "power-automate",
     availability: (s) => (flowOf(s) ? ready : needs("Open a solution flow in Power Automate to use this.")),
     run: (s, act) => openInPage(s, "copy-env").then((ok) => (ok ? act.toast("Opened in the page, next to the designer.") : act.openView("copy-env"))),
+  },
+  {
+    id: "sharepoint-ids",
+    label: "SharePoint IDs",
+    description: "Get the site, drive, file and table IDs the Excel and SharePoint connectors use",
+    icon: "page",
+    group: "power-automate",
+    availability: () => ready,
+    // On the designer it opens next to the flow, where Insert can put the block in the JSON.
+    run: (s, act) => openInPage(s, "sharepoint").then((ok) => (ok ? act.toast("Opened in the page, next to the designer.") : act.openView("sharepoint-ids"))),
   },
   {
     id: "run-history",
