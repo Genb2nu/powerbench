@@ -1,5 +1,5 @@
 // Service worker: opens the side panel when the toolbar icon is clicked, and keeps the icon
-// in step with the tab: enabled on Power Platform pages, disabled (hollow grey) elsewhere.
+// in step with the tab: an amber dot on Power Platform pages, the plain tile elsewhere.
 // Pages and the side panel read what they need from the tabs and storage, so no messages pass through here.
 import { isPowerbenchPage } from "../shared/page";
 
@@ -22,11 +22,13 @@ function paint(tabId: number, url: string | undefined): void {
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   // Single-page apps such as the maker portals change the URL without a reload, so react to url too.
-  if (change.url !== undefined || change.status === "loading") paint(tabId, tab.url);
+  // Chrome clears per-tab icons when a navigation commits, so paint again once the page has loaded.
+  if (change.url !== undefined || change.status !== undefined) paint(tabId, tab.url);
 });
 
 // Chrome resets per-tab icons when a tab navigates, and the worker can sleep, so repaint on wake.
 const paintAll = () => chrome.tabs.query({}).then((tabs) => tabs.forEach((t) => t.id !== undefined && paint(t.id, t.url)));
 chrome.runtime.onInstalled.addListener(() => void paintAll());
 chrome.runtime.onStartup.addListener(() => void paintAll());
+chrome.tabs.onActivated.addListener(({ tabId }) => void chrome.tabs.get(tabId).then((t) => paint(tabId, t.url), () => {}));
 void paintAll();
