@@ -4,7 +4,6 @@
 import type { FlowEditorOptions } from "../../editor/flow-editor";
 import { h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
-import { orgForm } from "./org-form";
 
 type EditorModule = typeof import("../../editor/flow-editor");
 
@@ -31,18 +30,14 @@ export function mountFlowEditorView(
   body: HTMLElement,
   s: Situation,
   actions: ToolActions,
-  orgSaved: () => void,
+  _orgSaved: () => void,
 ): void {
   if (s.page.kind !== "flow") {
     unmountFlowEditor();
     body.replaceChildren(h("p", { class: "note" }, "Open a flow in Power Automate to use the Flow editor."));
     return;
   }
-  if (!s.orgUrl) {
-    unmountFlowEditor();
-    body.replaceChildren(orgForm(s.environmentId, orgSaved));
-    return;
-  }
+  // Without a Dataverse address the editor reads the flow through Power Automate (My flows).
   const key = `${s.orgUrl}|${s.page.flowId}`;
   // The panel re-renders on every tab change; keep the same editor if the flow is the same.
   if (mounted?.key === key && body.contains(mounted.root)) return;

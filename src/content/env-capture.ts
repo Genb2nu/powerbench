@@ -114,6 +114,37 @@ async function listEnvironments(): Promise<void> {
   }
 }
 
+// ---------- asked by the extension: read or save one flow (My flows) ----------
+
+// Only these calls are made for the extension: one flow, read or saved.
+const FLOW_PATH_RE = /^\/providers\/Microsoft\.ProcessSimple\/environments\/[A-Za-z0-9._%-]+\/flows\/[0-9a-fA-F-]{36}\?api-version=[0-9-]+$/;
+
+async function flowCall(id: number, method: string, path: string, body: unknown): Promise<void> {
+  const reply = (r: Record<string, unknown>) => send({ type: "flow-api-result", id, ...r });
+  if (!FLOW_PATH_RE.test(path) || (method !== "GET" && method !== "PATCH")) return reply({ ok: false, reason: "not-allowed" });
+  if (!flowAuth) return reply({ ok: false, reason: "not-signed-in-yet" });
+  try {
+    const res = await originalFetch.call(window, flowAuth.origin + path, {
+      method,
+      headers: { Authorization: flowAuth.header, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "omit",
+    });
+    const text = await res.text();
+    let json: unknown;
+    try {
+      json = text ? JSON.parse(text) : undefined;
+    } catch {
+      json = undefined;
+    }
+    reply({ ok: res.ok, status: res.status, json });
+  } catch {
+    reply({ ok: false, reason: "network" });
+  }
+}
+
 channel.port1.onmessage = (e: MessageEvent) => {
-  if (e.data?.type === "list-environments") void listEnvironments();
+  const d = e.data;
+  if (d?.type === "list-environments") void listEnvironments();
+  else if (d?.type === "flow-api" && typeof d.id === "number") void flowCall(d.id, String(d.method), String(d.path), d.body);
 };

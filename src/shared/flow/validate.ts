@@ -6,7 +6,7 @@ import { findNodeAtLocation, getNodeValue, parseTree, printParseErrorCode, type 
 
 export type Problem = { message: string; offset: number; length: number; severity: "error" | "warning" };
 
-export function validateFlowJson(text: string): Problem[] {
+export function validateFlowJson(text: string, opts: { myFlow?: boolean } = {}): Problem[] {
   const errors: ParseError[] = [];
   const root = parseTree(text, errors, { allowTrailingComma: false, disallowComments: true });
   if (errors.length || !root) {
@@ -32,7 +32,7 @@ export function validateFlowJson(text: string): Problem[] {
   if (def?.type !== "object") err('"properties.definition" is missing.', props);
   const refs = findNodeAtLocation(props, ["connectionReferences"]);
   if (refs && refs.type !== "object") err('"properties.connectionReferences" must be an object.', refs);
-  if (!findNodeAtLocation(root, ["schemaVersion"])) warn('"schemaVersion" is missing; Power Automate expects "1.0.0.0".', root);
+  if (!opts.myFlow && !findNodeAtLocation(root, ["schemaVersion"])) warn('"schemaVersion" is missing; Power Automate expects "1.0.0.0".', root);
   if (def?.type !== "object") return problems;
 
   const triggers = findNodeAtLocation(def, ["triggers"]);

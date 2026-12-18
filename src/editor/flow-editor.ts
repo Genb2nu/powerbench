@@ -10,7 +10,8 @@ import "monaco-editor/features/register.all";
 import "monaco-editor/language/json/monaco.contribution";
 import "./flow-editor.css";
 import { buildOutline, flatten, itemAt, itemJson, type OutlineItem } from "../shared/flow/outline";
-import { loadFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../shared/flow/load";
+import { backupScope, openFlow, saveLoadedFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../shared/flow/load";
+import { UNSUPPORTED_NOTE } from "../shared/flow/flowapi";
 import { addBackup, listBackups } from "../shared/flow/backups";
 import { validateFlowJson, type Problem } from "../shared/flow/validate";
 import { SignInNeeded } from "../shared/dataverse/client";
@@ -23,7 +24,8 @@ self.MonacoEnvironment = {
 };
 
 export type FlowEditorOptions = {
-  orgUrl: string;
+  /** Dataverse address, when known. Without it the flow is read through the Power Automate API. */
+  orgUrl?: string;
   environmentId: string;
   flowId: string;
   /** True in the full-width tab: outline on the left, no Maximize button. */
@@ -67,7 +69,7 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
   let isDirty = () => false;
   let disposed = false;
 
-  loadFlow(opts.orgUrl, opts.flowId).then(
+  openFlow({ orgUrl: opts.orgUrl, environmentId: opts.environmentId, flowId: opts.flowId }).then(
     (flow) => {
       if (disposed) return;
       ({ editor, isDirty } = render(root, flow, opts));
@@ -94,6 +96,8 @@ function render(
   flow: LoadedFlow,
   opts: FlowEditorOptions,
 ): { editor: monaco.editor.IStandaloneCodeEditor; isDirty(): boolean } {
+  const myFlow = flow.source === "flowapi";
+  const scope = backupScope(flow, opts.orgUrl);
   let saved = flow.json; // what the flow holds now
   let modifiedOn = flow.modifiedOn;
   let outline = buildOutline(saved);
@@ -103,9 +107,18 @@ function render(
   const meta = h("div", "fe-meta");
   const dirtyPill = h("span", "fe-pill fe-dirty", "Unsaved changes");
   const sub = h("span", "fe-sub");
-  meta.append(h("strong", undefined, flow.name), h("span", "fe-pill", STATE_LABEL[flow.state] ?? `State ${flow.state}`), dirtyPill, sub);
+  meta.append(h("strong", undefined, flow.name), h("span", "fe-pill", STATE_LABEL[flow.state] ?? `State ${flow.state}`), dirtyPill);
+  if (myFlow) {
+    // Said plainly, every time: this route can break without notice.
+    const warn = btn("Unsupported API", () => opts.toast(UNSUPPORTED_NOTE), "fe-pill fe-unsupported");
+    warn.title = UNSUPPORTED_NOTE;
+    meta.append(warn);
+  }
+  meta.append(sub);
   const updateSub = () => {
-    sub.textContent = `Solution flow · last saved ${new Date(modifiedOn).toLocaleString()} · ${model.getValueLength().toLocaleString()} characters`;
+    const kind = myFlow ? "My flows (Power Automate API)" : "Solution flow";
+    const when = modifiedOn ? ` · last saved ${new Date(modifiedOn).toLocaleString()}` : "";
+    sub.textContent = `${kind}${when} · ${model.getValueLength().toLocaleString()} characters`;
   };
 
   const host = h("div", "fe-code");
@@ -150,7 +163,7 @@ function render(
   backupsSel.setAttribute("aria-label", "Earlier versions");
 
   const refreshBackups = async () => {
-    const list = await listBackups(opts.orgUrl, flow.workflowId);
+    const list = await listBackups(scope, flow.workflowId);
     backupsSel.replaceChildren(h("option", undefined, list.length ? `Earlier versions (${list.length})` : "No earlier versions yet"));
     backupsSel.disabled = list.length === 0;
     list.forEach((b, i) => {
@@ -171,15 +184,15 @@ function render(
   const save = async (force: boolean) => {
     if (saving) return;
     const json = text();
-    problems = validateFlowJson(json);
+    problems = validateFlowJson(json, { myFlow });
     showProblems();
     if (problems.some((p) => p.severity === "error")) return opts.toast("Fix the errors listed above before saving.");
     if (flow.state === 1 && !force && !confirm(`"${flow.name}" is turned on. Save your changes to the live flow?`)) return;
     saving = true;
     saveBtn.textContent = "Saving…";
     try {
-      await addBackup(opts.orgUrl, flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: saved });
-      modifiedOn = await saveFlow(opts.orgUrl, flow.workflowId, json, modifiedOn, force);
+      await addBackup(scope, flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: saved });
+      modifiedOn = await saveLoadedFlow(flow, opts.orgUrl, json, modifiedOn, force);
       saved = json;
       opts.toast("Saved. Reload the designer tab to see the change there.");
       void refreshBackups();
@@ -210,7 +223,7 @@ function render(
 
   // Checks the JSON here, without saving: the same checks Save runs.
   const validate = () => {
-    problems = validateFlowJson(text());
+    problems = validateFlowJson(text(), { myFlow });
     showProblems();
     const errors = problems.filter((p) => p.severity === "error").length;
     const warnings = problems.length - errors;
@@ -258,7 +271,8 @@ function render(
   if (!opts.maximized) {
     moreList.append(
       item("Maximize", () => {
-        const q = new URLSearchParams({ org: opts.orgUrl, env: opts.environmentId, flow: opts.flowId });
+        const q = new URLSearchParams({ env: opts.environmentId, flow: opts.flowId });
+        if (opts.orgUrl) q.set("org", opts.orgUrl);
         opts.openTab(chrome.runtime.getURL(`editor/index.html?${q}`));
       }),
     );
@@ -359,7 +373,7 @@ function render(
     syncDirty();
     clearTimeout(timer);
     timer = window.setTimeout(() => {
-      problems = validateFlowJson(text());
+      problems = validateFlowJson(text(), { myFlow });
       showProblems();
       const next = buildOutline(text());
       if (next.length || !problems.some((p) => p.message.startsWith("JSON error"))) {

@@ -1,11 +1,14 @@
 // Loads a flow's full JSON. Solution flows come from Dataverse (workflow.clientdata),
-// the documented route. "My flows" that aren't in Dataverse need the Flow API, which
-// is not built yet.
+// the documented route. "My flows" that aren't in Dataverse come from the Power Automate
+// service API (see flowapi.ts), which Microsoft doesn't support for direct use.
 
 import { DataverseError, dvGet, dvUpdate } from "../dataverse/client";
+import { API_STATE, editorJson, flowApi, flowPath, patchBody, type ApiFlow } from "./flowapi";
 
 export type LoadedFlow = {
-  source: "dataverse";
+  /** dataverse: a solution flow; flowapi: a My flows flow through the Power Automate API. */
+  source: "dataverse" | "flowapi";
+  environmentId?: string;
   workflowId: string;
   name: string;
   /** 0 Off (draft), 1 On, 2 Suspended. */
@@ -47,6 +50,53 @@ export async function loadFlow(orgUrl: string, flowId: string): Promise<LoadedFl
     modifiedOn: row.modifiedon,
     json: prettyJson(row.clientdata),
   };
+}
+
+/** Where a flow is: its environment, and the Dataverse address when the environment has one. */
+export type FlowPlace = { orgUrl?: string; environmentId: string; flowId: string };
+
+/** Solution flows from Dataverse first; anything not there (My flows) from the Power Automate API. */
+export async function openFlow(place: FlowPlace): Promise<LoadedFlow> {
+  if (place.orgUrl) {
+    try {
+      return { ...(await loadFlow(place.orgUrl, place.flowId)), environmentId: place.environmentId };
+    } catch (err) {
+      if (!(err instanceof FlowNotInDataverse)) throw err;
+    }
+  }
+  return loadMyFlow(place.environmentId, place.flowId);
+}
+
+export async function loadMyFlow(environmentId: string, flowId: string): Promise<LoadedFlow> {
+  const f = await flowApi<ApiFlow>(environmentId, "GET", flowPath(environmentId, flowId));
+  if (!f.properties?.definition) throw new Error("Power Automate returned this flow without its definition.");
+  return {
+    source: "flowapi",
+    environmentId,
+    workflowId: f.name ?? flowId,
+    name: f.properties.displayName,
+    state: API_STATE[(f.properties.state ?? "").toLowerCase()] ?? 0,
+    modifiedOn: f.properties.lastModifiedTime ?? "",
+    json: editorJson(f),
+  };
+}
+
+/** Where earlier versions of this flow are kept on this computer. */
+export const backupScope = (flow: LoadedFlow, orgUrl?: string) => (flow.source === "flowapi" ? `flowapi:${flow.environmentId}` : orgUrl!);
+
+/** Saves through the route the flow was loaded from. Returns the new modified time. */
+export async function saveLoadedFlow(flow: LoadedFlow, orgUrl: string | undefined, json: string, expectedModifiedOn: string, force = false): Promise<string> {
+  if (flow.source === "dataverse") return saveFlow(orgUrl!, flow.workflowId, json, expectedModifiedOn, force);
+  const env = flow.environmentId!;
+  const path = flowPath(env, flow.workflowId);
+  const body = patchBody(json);
+  if (!force) {
+    const now = await flowApi<ApiFlow>(env, "GET", path);
+    const at = now.properties?.lastModifiedTime ?? "";
+    if (at && expectedModifiedOn && at !== expectedModifiedOn) throw new SaveConflict(at);
+  }
+  const after = await flowApi<ApiFlow>(env, "PATCH", path, body);
+  return after?.properties?.lastModifiedTime ?? new Date().toISOString();
 }
 
 export function prettyJson(raw: string): string {

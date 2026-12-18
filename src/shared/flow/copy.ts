@@ -46,9 +46,9 @@ const GUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i
  * Values in the definition that usually point at the source environment:
  * its Dataverse address, SharePoint sites, fixed record or flow IDs, and child flows.
  */
-export function findSourceValues(json: string, sourceOrgUrl: string): Warning[] {
+export function findSourceValues(json: string, sourceOrgUrl?: string): Warning[] {
   const cd = JSON.parse(json) as Json;
-  const host = new URL(sourceOrgUrl).hostname.toLowerCase();
+  const host = sourceOrgUrl ? new URL(sourceOrgUrl).hostname.toLowerCase() : null;
   const out: Warning[] = [];
   const seen = new Set<string>();
   const add = (text: string, where: string) => {
@@ -62,7 +62,7 @@ export function findSourceValues(json: string, sourceOrgUrl: string): Warning[] 
     if (typeof node === "string") {
       const where = path.join(" › ");
       const lower = node.toLowerCase();
-      if (lower.includes(host)) add(`Points at this environment's address (${host})`, where);
+      if (host && lower.includes(host)) add(`Points at this environment's address (${host})`, where);
       else if (/https:\/\/[^/'"\s]+\.sharepoint\.com/i.test(node)) add(`SharePoint address: ${/https:\/\/[^/'"\s]+\.sharepoint\.com[^'"\s]*/i.exec(node)![0]}`, where);
       else if (!node.startsWith("@") && GUID.test(node) && !path.includes("connectionReferences")) add(`Fixed ID ${GUID.exec(node)![0]}`, where);
       return;

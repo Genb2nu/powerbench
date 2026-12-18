@@ -11,7 +11,6 @@ import { h } from "../sidepanel/dom";
 import type { Situation, ToolActions, ViewId } from "../sidepanel/tools";
 import { mountConnectionRefs } from "../sidepanel/views/connection-refs";
 import { mountCopyEnv } from "../sidepanel/views/copy-env";
-import { orgForm } from "../sidepanel/views/org-form";
 
 // Monaco is loaded by URL so this page and the side panel share one bundle.
 type EditorModule = typeof import("./flow-editor");
@@ -109,7 +108,7 @@ const actions: ToolActions = {
 function mountEditor(m: EditorModule): void {
   editor?.dispose();
   editor = m.mountFlowEditor(jsonView, {
-    orgUrl: situation.orgUrl!,
+    orgUrl: situation.orgUrl,
     environmentId,
     flowId,
     maximized: true,
@@ -122,6 +121,7 @@ function mountEditor(m: EditorModule): void {
 }
 
 function show(tab: Tab): void {
+  if (!situation) return; // still starting
   const from = current;
   current = tab;
   for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
@@ -141,18 +141,41 @@ function show(tab: Tab): void {
   else mountCopyEnv(otherView, situation, actions, start);
 }
 
+// ---------- inside the designer pane: Full width and Close sit in the tab row ----------
+
+const parentOrigin = location.ancestorOrigins?.[0] ?? "";
+let fullWidth = false;
+const fullBtn = h("button", { type: "button", class: "btn pane-ctl" }, "Full width");
+
+function setFull(full: boolean, tell = true): void {
+  fullWidth = full;
+  fullBtn.textContent = full ? "Split view" : "Full width";
+  if (tell) window.parent.postMessage({ type: "powerbench:pane", action: full ? "full" : "split" }, parentOrigin);
+}
+
+function paneControls(): HTMLElement {
+  fullBtn.addEventListener("click", () => setFull(!fullWidth));
+  const close = h("button", { type: "button", class: "btn pane-ctl", "aria-label": "Close the JSON pane" }, "Close");
+  close.addEventListener("click", () => window.parent.postMessage({ type: "powerbench:pane", action: "close" }, parentOrigin));
+  return h("div", { class: "pane-ctls" }, fullBtn, close);
+}
+
+// The designer page asks to switch tabs (side panel tiles) or reports a resize.
+window.addEventListener("message", (e: MessageEvent) => {
+  if (!pane || e.source !== window.parent || e.origin !== parentOrigin) return;
+  if (e.data?.type === "powerbench:show" && (e.data.tab === "json" || e.data.tab === "connection-refs" || e.data.tab === "copy-env")) show(e.data.tab);
+  if (e.data?.type === "powerbench:full") setFull(!!e.data.full, false);
+});
+
 async function start(): Promise<void> {
   if (!GUID_RE.test(flowId)) {
     body.replaceChildren(h("p", { class: "note" }, "Open this from a flow: the JSON button in the designer, or the editor's Maximize button."));
     return;
   }
   body.replaceChildren(h("p", { class: "muted" }, "Finding this environment's Dataverse address…"));
+  // Without a Dataverse address the flow is read through Power Automate (My flows).
   const orgUrl = await resolveOrg();
-  if (!orgUrl) {
-    body.replaceChildren(orgForm(environmentId, () => void start()));
-    return;
-  }
-  envEl.textContent = new URL(orgUrl).hostname;
+  envEl.textContent = orgUrl ? new URL(orgUrl).hostname : "";
   // A flow page context, as the side panel's tools expect it.
   const url = `https://make.powerautomate.com/environments/${environmentId}${solutionId ? `/solutions/${solutionId}` : ""}/flows/${flowId}`;
   const page = parsePage(url);
@@ -165,9 +188,12 @@ async function start(): Promise<void> {
       return b;
     }),
   );
+  if (pane) nav.append(paneControls());
   body.replaceChildren(nav, jsonView, otherView);
   current = "json";
   show("json");
+  const first = q.get("tab");
+  if (first === "connection-refs" || first === "copy-env") show(first);
   void editorModule.then(mountEditor, (err: Error) =>
     jsonView.replaceChildren(h("p", { class: "note error" }, `Could not load the editor: ${err.message}`)),
   );
