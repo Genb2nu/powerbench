@@ -118,3 +118,8 @@ export function webApiUrlFor(orgUrl: string, page: ModelAppPage, entitySetName: 
       return null;
   }
 }
+
+/** True when Powerbench has tools for the page, so the toolbar icon shows as enabled. */
+export function isPowerbenchPage(rawUrl: string | undefined): boolean {
+  return parsePage(rawUrl).kind !== "other";
+}
