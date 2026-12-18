@@ -54,11 +54,8 @@ async function load(root: HTMLElement, orgUrl: string, flowId: string, actions: 
   }
 }
 
-/** Prefer a service account's reference: "svc" or "service" in its names or owner. */
-function preferred(list: ConnectionReference[], current: string[]): string | undefined {
-  const svc = list.find((r) => /\bsvc|service/i.test(`${r.logicalName} ${r.displayName} ${r.owner}`) && r.connectionId);
-  return svc?.logicalName ?? current.find((c) => list.some((r) => r.logicalName === c)) ?? list[0]?.logicalName;
-}
+/** A service account's reference, by its display name or owner (not the logical name, which often says "commondataservice"). */
+const looksLikeServiceAccount = (r: ConnectionReference) => /\bsvc\b|service[ _-]?account|\bsvc[_-]/i.test(`${r.displayName} ${r.owner}`);
 
 function draw(root: HTMLElement, orgUrl: string, flowId: string, data: Loaded, actions: ToolActions): void {
   const { flow, groups } = data;
@@ -85,12 +82,14 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
   const opts = data.options.get(g.apiName);
   const known = new Map((Array.isArray(opts) ? opts : []).map((r) => [r.logicalName, r]));
 
-  const rows = g.refs.map((r) => {
-    const info = r.logicalName ? known.get(r.logicalName) : undefined;
+  const find = (name: string | null) => (name ? (known.get(name) ?? [...known.values()].find((k) => k.logicalName.toLowerCase() === name.toLowerCase())) : undefined);
+  const rows = g.references.map((r) => {
+    const info = find(r.logicalName);
     const meta = [
       info?.displayName && info.displayName !== r.logicalName ? info.displayName : null,
       info?.owner ? `owner ${info.owner}` : null,
       `${r.uses} step${r.uses === 1 ? "" : "s"}`,
+      r.keys.length > 1 ? `under ${r.keys.length} keys in the flow (${r.keys.join(", ")})` : null,
     ].filter(Boolean);
     const badge = !info && Array.isArray(opts) ? "Not found" : g.duplicate ? "Duplicate" : "OK";
     return h(
@@ -107,6 +106,16 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
     h("div", { class: "group-head" }, h("h2", { class: "group-title" }, connectorLabel(g.apiName)), h("span", { class: "group-note" }, g.apiName)),
     ...rows,
   );
+  const split = g.references.find((r) => r.keys.length > 1);
+  if (split && !g.duplicate) {
+    card.append(
+      h(
+        "p",
+        { class: "note" },
+        `This is one connection reference, listed under ${split.keys.length} keys inside the flow's JSON. Power Automate shows it once. Nothing needs merging. If you want, you can tidy it into one key below; the reference stays the same.`,
+      ),
+    );
+  }
 
   if (opts instanceof Error) {
     card.append(h("p", { class: "note error" }, `Could not list references for this connector: ${opts.message}`));
@@ -117,11 +126,13 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
     return card;
   }
 
-  const current = g.refs.map((r) => r.logicalName).filter((x): x is string => !!x);
+  // Start on the reference the flow uses most, so the button changes nothing until a different one is picked.
+  const mostUsed = [...g.references].sort((a, b) => b.uses - a.uses).find((r) => r.logicalName && find(r.logicalName));
   const select = h("select", { "aria-label": `Reference for all ${connectorLabel(g.apiName)} steps` });
-  const def = preferred(opts, current);
+  const def = mostUsed ? find(mostUsed.logicalName)!.logicalName : opts[0]!.logicalName;
   for (const r of opts) {
-    const label = `${r.displayName}${r.owner ? ` · ${r.owner}` : ""}${r.connectionId ? "" : " · no connection yet"}`;
+    const inUse = g.references.some((u) => u.logicalName?.toLowerCase() === r.logicalName.toLowerCase());
+    const label = `${r.displayName}${r.owner ? ` · ${r.owner}` : ""}${inUse ? " · used now" : ""}${looksLikeServiceAccount(r) ? " · service account" : ""}${r.connectionId ? "" : " · no connection yet"}`;
     const o = h("option", { value: r.logicalName }, label);
     if (r.logicalName === def) o.selected = true;
     select.append(o);
@@ -135,10 +146,14 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
     const changed = p.json !== JSON.stringify(JSON.parse(data.flow.json), null, 2);
     apply.disabled = !changed;
     if (!changed) return (summary.textContent = "Already uses this reference. Nothing to change.");
-    const parts = [`All ${connectorLabel(g.apiName)} steps will use ${select.value}`];
-    if (p.moved) parts.push(`${p.moved} step${p.moved === 1 ? "" : "s"} move`);
-    if (p.removed.length) parts.push(`removes ${p.removed.join(", ")} from the flow`);
+    const steps = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
+    const parts: string[] = [];
+    if (p.changed) parts.push(`${steps(p.changed)} change from ${p.from.join(", ")} to ${select.value}`);
+    else parts.push(`The reference stays ${select.value}; only the flow's keys are tidied`);
+    if (p.moved) parts.push(`${steps(p.moved)} move to key ${p.targetKey}`);
+    if (p.removed.length) parts.push(`removes key ${p.removed.join(", ")}`);
     summary.textContent = parts.join(" · ") + ".";
+    apply.textContent = p.changed ? "Apply and save" : "Tidy keys and save";
   };
   select.addEventListener("change", describe);
   describe();
@@ -155,8 +170,8 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
       actions.toast(`Saved. ${connectorLabel(g.apiName)} steps now use ${select.value}.`);
       await load(root, orgUrl, flowId, actions);
     } catch (err) {
-      apply.textContent = "Apply and save";
       apply.disabled = false;
+      describe();
       if (err instanceof SaveConflict) {
         if (confirm(`${err.message}\n\nOverwrite their changes?`)) return run(true);
         return;

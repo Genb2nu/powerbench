@@ -66,3 +66,41 @@ test("repointing a single reference just changes where it points", () => {
   assert.deepEqual(r.removed, []);
   assert.equal(JSON.parse(r.json).properties.connectionReferences.shared_office365.connection.connectionReferenceLogicalName, "cr_outlook_svc");
 });
+
+// Eugene's case: one reference listed under two keys ("…" and "…-1"), 8 steps and 1 step.
+const XD = "xdigital_Awards_Connector_MicrosoftDataverse";
+const sameRef = JSON.stringify({
+  properties: {
+    connectionReferences: {
+      [DV]: { runtimeSource: "embedded", connection: { connectionReferenceLogicalName: XD }, api: { name: DV } },
+      [`${DV}-1`]: { runtimeSource: "embedded", connection: { connectionReferenceLogicalName: XD }, api: { name: DV } },
+    },
+    definition: {
+      triggers: { T: { type: "OpenApiConnectionWebhook", inputs: { host: { connectionName: DV } } } },
+      actions: { A: op(DV), B: op(DV), C: op(DV), D: op(DV), E: op(DV), F: op(DV), G: op(DV), H: op(`${DV}-1`) },
+    },
+  },
+});
+
+test("one reference under two keys is not a duplicate", () => {
+  const [g] = groupByConnector(readRefs(sameRef));
+  assert.equal(g!.duplicate, false);
+  assert.equal(g!.splitKeys, true);
+  assert.deepEqual(g!.references, [{ logicalName: XD, keys: [DV, `${DV}-1`], uses: 9 }]);
+});
+
+test("tidying keys of the same reference changes no step's reference", () => {
+  const r = repoint(sameRef, DV, XD);
+  assert.equal(r.changed, 0);
+  assert.equal(r.moved, 1);
+  assert.deepEqual(r.removed, [`${DV}-1`]);
+});
+
+test("repointing to another reference counts every step that changes", () => {
+  const r = repoint(sameRef, DV, "new_sharedcommondataserviceforapps_a4103");
+  assert.equal(r.changed, 9);
+  assert.deepEqual(r.from, [XD]);
+  const d = repoint(json, DV, "cr_dataverse_svc");
+  assert.equal(d.changed, 5);
+  assert.deepEqual(d.from.sort(), ["cr_dataverse_ana", "cr_dataverse_ben"]);
+});

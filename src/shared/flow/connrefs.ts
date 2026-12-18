@@ -59,20 +59,50 @@ export function readRefs(json: string): FlowRef[] {
   }));
 }
 
-export type ConnectorGroup = { apiName: string; refs: FlowRef[]; duplicate: boolean };
+/** One Dataverse connection reference as the flow uses it: possibly under several keys. */
+export type UsedReference = { logicalName: string | null; keys: string[]; uses: number };
+
+export type ConnectorGroup = {
+  apiName: string;
+  /** The flow's keys for this connector. */
+  refs: FlowRef[];
+  /** Distinct references, merged across keys that point at the same one. */
+  references: UsedReference[];
+  /** True only when the connector's steps use two or more different references. */
+  duplicate: boolean;
+  /** True when some reference appears under more than one key (same reference, nothing to merge). */
+  splitKeys: boolean;
+};
 
 export function groupByConnector(refs: FlowRef[]): ConnectorGroup[] {
   const map = new Map<string, FlowRef[]>();
   for (const r of refs) map.set(r.apiName, [...(map.get(r.apiName) ?? []), r]);
-  return [...map].map(([apiName, list]) => ({
-    apiName,
-    refs: list,
-    // Two keys pointing at the same reference are still two keys to tidy up.
-    duplicate: list.length > 1,
-  }));
+  return [...map].map(([apiName, list]) => {
+    const byName = new Map<string, UsedReference>();
+    for (const r of list) {
+      // A key without a reference name is its own entry; names compare case-insensitively.
+      const id = r.logicalName ? r.logicalName.toLowerCase() : `key:${r.key}`;
+      const u = byName.get(id) ?? { logicalName: r.logicalName, keys: [], uses: 0 };
+      u.keys.push(r.key);
+      u.uses += r.uses;
+      byName.set(id, u);
+    }
+    const references = [...byName.values()];
+    return { apiName, refs: list, references, duplicate: references.length > 1, splitKeys: references.some((u) => u.keys.length > 1) };
+  });
 }
 
-export type RepointResult = { json: string; targetKey: string; moved: number; removed: string[] };
+export type RepointResult = {
+  json: string;
+  targetKey: string;
+  /** Steps whose key changes (the reference may stay the same). */
+  moved: number;
+  /** Steps that end up on a different connection reference than before. */
+  changed: number;
+  /** The references steps move away from. */
+  from: string[];
+  removed: string[];
+};
 
 /**
  * Points every step that uses `apiName` at one connection reference (`targetLogicalName`)
@@ -88,6 +118,16 @@ export function repoint(json: string, apiName: string, targetLogicalName: string
   // Reuse a key that already points at the target, else the first key of the group.
   const target = group.find((r) => r.logicalName === targetLogicalName) ?? group[0]!;
   const targetKey = target.key;
+  const same = (n: string | null) => !!n && n.toLowerCase() === targetLogicalName.toLowerCase();
+  const nameOf = new Map(group.map((r) => [r.key, r.logicalName]));
+  let changed = 0;
+  const from = new Set<string>();
+  eachHost(cd.properties.definition, (host) => {
+    const k = hostKey(host);
+    if (!k || !nameOf.has(k) || same(nameOf.get(k)!)) return;
+    changed++;
+    from.add(nameOf.get(k) ?? "(no reference)");
+  });
   const t = refs[targetKey];
   t.connection = { ...(t.connection ?? {}), connectionReferenceLogicalName: targetLogicalName };
 
@@ -102,7 +142,7 @@ export function repoint(json: string, apiName: string, targetLogicalName: string
   });
   for (const k of others) delete refs[k];
 
-  return { json: JSON.stringify(cd, null, 2), targetKey, moved, removed: [...others] };
+  return { json: JSON.stringify(cd, null, 2), targetKey, moved, changed, from: [...from], removed: [...others] };
 }
 
 /** A readable connector name for the common ones; otherwise the API name without "shared_". */
