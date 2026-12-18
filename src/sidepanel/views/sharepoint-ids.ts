@@ -191,22 +191,29 @@ async function sitePicker(): Promise<HTMLElement> {
   } else if (cat.loading) {
     parts.push(h("p", { class: "muted" }, "Listing your sites…"));
   } else {
-    const filter = h("input", { type: "search", placeholder: "Filter, or press Enter to search all of SharePoint", "aria-label": "Find a site", value: cat.filter });
-    const list = h("div", { class: "sp-found sp-sites" });
+    // A dropdown (one line however many sites), with a filter box that narrows it.
+    const filter = h("input", { type: "search", placeholder: "Type to filter; Enter searches all of SharePoint", "aria-label": "Find a site", value: cat.filter });
+    const select = h("select", { "aria-label": "Site" });
     const fill = () => {
       const f = cat.filter.trim().toLowerCase();
       const match = (x: SiteChoice) => !f || x.title.toLowerCase().includes(f) || x.url.toLowerCase().includes(f);
-      const row = (x: SiteChoice) =>
-        button(h("span", {}, h("strong", {}, x.title), h("span", { class: "muted" }, ` ${x.url.replace(/^https:\/\/[^/]+/, "") || "/"}`)), () => void openSite(x.url), `sp-row${st.site?.url.toLowerCase() === x.url.toLowerCase() ? " on" : ""}`);
       const followed = (cat.followed ?? []).filter(match);
       const fset = new Set(followed.map((x) => x.url.toLowerCase()));
-      const others = [...(cat.searched ?? []), ...(cat.all ?? [])].filter((x, i, arr) => match(x) && !fset.has(x.url.toLowerCase()) && arr.findIndex((y) => y.url.toLowerCase() === x.url.toLowerCase()) === i);
-      const out: HTMLElement[] = [];
-      if (followed.length) out.push(h("div", { class: "sp-group" }, "Sites you follow"), ...followed.map(row));
-      if (others.length) out.push(h("div", { class: "sp-group" }, followed.length ? "Other sites you can open" : "Sites you can open"), ...others.map(row));
-      if (!out.length) out.push(h("p", { class: "muted sp-empty" }, f ? "No site matches. Press Enter to search all of SharePoint." : "No sites found."));
-      list.replaceChildren(...out);
+      const others = [...(cat.searched ?? []), ...(cat.all ?? [])].filter(
+        (x, i, arr) => match(x) && !fset.has(x.url.toLowerCase()) && arr.findIndex((y) => y.url.toLowerCase() === x.url.toLowerCase()) === i,
+      );
+      const opt = (x: SiteChoice) => {
+        const o = h("option", { value: x.url }, `${x.title} · ${x.url.replace(/^https:\/\/[^/]+/, "") || "/"}`);
+        if (st.site?.url.toLowerCase() === x.url.toLowerCase()) o.selected = true;
+        return o;
+      };
+      const count = followed.length + others.length;
+      const first = h("option", { value: "" }, count ? `Choose a site (${count})` : f ? "No site matches: press Enter to search all of SharePoint" : "No sites found");
+      select.replaceChildren(first);
+      if (followed.length) select.append(h("optgroup", { label: "Sites you follow" }, ...followed.map(opt)));
+      if (others.length) select.append(h("optgroup", { label: followed.length ? "Other sites you can open" : "Sites you can open" }, ...others.map(opt)));
     };
+    select.addEventListener("change", () => select.value && void openSite(select.value));
     filter.addEventListener("input", () => {
       cat.filter = filter.value;
       fill();
@@ -217,12 +224,13 @@ async function sitePicker(): Promise<HTMLElement> {
         (r) => {
           cat.searched = r;
           fill();
+          select.focus();
         },
         (err: Error) => act.toast(err.message),
       );
     });
     fill();
-    parts.push(filter, list);
+    parts.push(h("div", { class: "sp-pick" }, filter, select));
   }
   if (cat.error) parts.push(h("p", { class: cat.error instanceof SharePointSignIn ? "note warn" : "note error" }, cat.error.message));
 
@@ -260,25 +268,35 @@ function listPicker(): HTMLElement {
 }
 
 function fileBrowser(): HTMLElement {
-  const crumbs = h(
-    "div",
-    { class: "sp-crumbs" },
-    button(st.list!.title, () => void openFolder(undefined, 0), "sp-crumb"),
-    ...st.path.flatMap((f, i) => [h("span", { class: "muted" }, " / "), button(f.name, () => void openFolder(f, i), "sp-crumb")]),
-  );
-  const rows = st.children!.map((c) =>
-    button(
-      `${c.folder ? "📁 " : isWorkbook(c.name) ? "📗 " : "📄 "}${c.name}`,
-      () => void (c.folder ? openFolder(c, st.path.length) : pickFile(c)),
-      `sp-row${st.file?.id === c.id ? " on" : ""}`,
-    ),
-  );
-  return h(
-    "div",
-    { class: "card sp-files" },
-    crumbs,
-    rows.length ? h("div", { class: "sp-list" }, ...rows) : h("p", { class: "muted" }, "This folder is empty."),
-  );
+  // One dropdown per folder level: folders open in place, ".." goes up.
+  const where = [st.list!.title, ...st.path.map((f) => f.name)].join(" / ");
+  const select = h("select", { "aria-label": "File" });
+  const kids = st.children!;
+  const files = kids.filter((c) => !c.folder);
+  select.append(h("option", { value: "" }, kids.length ? (st.file ? st.file.name : `Choose a file (${files.length} file${files.length === 1 ? "" : "s"}${kids.length > files.length ? `, ${kids.length - files.length} folder${kids.length - files.length === 1 ? "" : "s"}` : ""})`) : "This folder is empty"));
+  if (st.path.length) select.append(h("option", { value: "..up" }, "⬑ Up one folder"));
+  const folders = kids.filter((c) => c.folder);
+  if (folders.length) select.append(h("optgroup", { label: "Folders" }, ...folders.map((c) => h("option", { value: c.id }, `📁 ${c.name}`))));
+  if (files.length) {
+    select.append(
+      h(
+        "optgroup",
+        { label: "Files" },
+        ...files.map((c) => {
+          const o = h("option", { value: c.id }, `${isWorkbook(c.name) ? "📗" : "📄"} ${c.name}`);
+          if (st.file?.id === c.id) o.selected = true;
+          return o;
+        }),
+      ),
+    );
+  }
+  select.addEventListener("change", () => {
+    const v = select.value;
+    if (v === "..up") return void openFolder(st.path[st.path.length - 2], st.path.length - 2);
+    const c = kids.find((x) => x.id === v);
+    if (c) void (c.folder ? openFolder(c, st.path.length) : pickFile(c));
+  });
+  return h("label", { class: "field" }, h("span", { class: "field-label" }, `File in ${where}`), select);
 }
 
 function tablePicker(): HTMLElement {
