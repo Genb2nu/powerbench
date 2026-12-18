@@ -38,7 +38,7 @@ await cp("src/editor/index.html", `${outdir}/editor/index.html`);
 // Content scripts cannot be ES modules, so that entry is built as an IIFE.
 const contentOptions = {
   ...options,
-  entryPoints: { "content/designer": "src/content/designer.ts" },
+  entryPoints: { "content/designer": "src/content/designer.ts", "content/env-capture": "src/content/env-capture.ts" },
   format: "iife",
 };
 

@@ -5,21 +5,68 @@
   "version": "0.1.0",
   "description": "Tools for Power Platform makers and developers: flow JSON editor, connection reference cleanup, Dataverse API viewer and quick links.",
   "minimum_chrome_version": "116",
-  "action": { "default_title": "Open Powerbench" },
-  "side_panel": { "default_path": "sidepanel/index.html" },
-  "background": { "service_worker": "background/service-worker.js", "type": "module" },
-  "permissions": ["sidePanel", "storage", "tabs", "scripting"],
+  "action": {
+    "default_title": "Open Powerbench"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "tabs",
+    "scripting"
+  ],
   "host_permissions": [
     "https://make.powerautomate.com/*",
+    "https://make.preview.powerautomate.com/*",
+    "https://make.gov.powerautomate.us/*",
+    "https://make.high.powerautomate.us/*",
     "https://*.dynamics.com/*",
     "https://*.api.flow.microsoft.com/*",
-    "https://api.flow.microsoft.com/*"
+    "https://api.flow.microsoft.com/*",
+    "https://make.powerapps.com/*",
+    "https://make.preview.powerapps.com/*",
+    "https://make.gov.powerapps.us/*",
+    "https://make.high.powerapps.us/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://make.powerautomate.com/*"],
-      "js": ["content/designer.js"],
-      "run_at": "document_idle"
+      "matches": [
+        "https://make.powerautomate.com/*",
+        "https://make.preview.powerautomate.com/*",
+        "https://make.gov.powerautomate.us/*",
+        "https://make.high.powerautomate.us/*",
+        "https://make.powerapps.com/*",
+        "https://make.preview.powerapps.com/*",
+        "https://make.gov.powerapps.us/*",
+        "https://make.high.powerapps.us/*"
+      ],
+      "js": [
+        "content/env-capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://make.powerautomate.com/*",
+        "https://make.preview.powerautomate.com/*",
+        "https://make.gov.powerautomate.us/*",
+        "https://make.high.powerautomate.us/*",
+        "https://make.powerapps.com/*",
+        "https://make.preview.powerapps.com/*",
+        "https://make.gov.powerapps.us/*",
+        "https://make.high.powerapps.us/*"
+      ],
+      "js": [
+        "content/designer.js"
+      ],
+      "run_at": "document_start"
     }
   ]
 }

@@ -3,8 +3,9 @@
 // out, and clicking one says which page it needs.
 
 import { entitySetName } from "../shared/dataverse/entity-set";
-import { getEnvironmentUrls } from "../shared/environments";
-import { parsePage, webApiUrlFor, type PageContext } from "../shared/page";
+import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
+import { discoverOrgUrl } from "../shared/discover";
+import { environmentIdOf, parsePage, webApiUrlFor, type PageContext } from "../shared/page";
 import { h } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
@@ -288,7 +289,18 @@ async function refresh(): Promise<void> {
   const [tab] = await chrome.tabs.query({ active: true, windowId: windowId ?? chrome.windows.WINDOW_ID_CURRENT });
   const page = parsePage(tab?.url);
   pageTitle = tab?.title ?? "";
-  situation = situationFrom(page, await getEnvironmentUrls(), tab?.id);
+  let urls = await getEnvironmentUrls();
+  // Power Automate and Power Apps URLs carry only the environment ID: read the
+  // Dataverse address from the page's own requests and remember it.
+  const envId = environmentIdOf(page);
+  if (envId && !urls[envId] && tab?.id !== undefined) {
+    const found = await discoverOrgUrl(tab.id);
+    if (found) {
+      await setEnvironmentUrl(envId, found);
+      urls = await getEnvironmentUrls();
+    }
+  }
+  situation = situationFrom(page, urls, tab?.id);
   // Keep a tool open while the user stays on the same kind of page; a search in progress stays too.
   render();
 }

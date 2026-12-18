@@ -30,6 +30,16 @@ export type ModelAppPage =
   | { type: "list"; table: string }
   | { type: "other" };
 
+/**
+ * Maker portal hosts: commercial, the early-release preview, and US Government (GCC High, GCC).
+ * Keep in step with host_permissions and content_scripts in static/manifest.json.
+ */
+const POWER_AUTOMATE_HOST_RE = /^make\.(?:preview\.)?powerautomate\.com$|^make\.(?:gov|high)\.powerautomate\.us$/;
+const POWER_APPS_HOST_RE = /^make\.(?:preview\.)?powerapps\.com$|^make\.(?:gov|high)\.powerapps\.us$/;
+
+export const isPowerAutomateHost = (host: string) => POWER_AUTOMATE_HOST_RE.test(host.toLowerCase());
+export const isPowerAppsHost = (host: string) => POWER_APPS_HOST_RE.test(host.toLowerCase());
+
 const lower = (s: string | undefined) => s?.toLowerCase();
 const stripBraces = (s: string) => s.replace(/[{}]/g, "");
 
@@ -46,13 +56,13 @@ export function parsePage(rawUrl: string | undefined): PageContext {
   const environmentId = ENV_RE.exec(u.pathname)?.[1];
   const solutionId = lower(SOLUTION_RE.exec(u.pathname)?.[1]);
 
-  if (host === "make.powerautomate.com") {
+  if (isPowerAutomateHost(host)) {
     const flowId = lower(FLOW_RE.exec(u.pathname)?.[1]);
     if (environmentId && flowId) return { kind: "flow", url, environmentId, flowId, solutionId };
     return { kind: "power-automate", url, environmentId, solutionId };
   }
 
-  if (host === "make.powerapps.com") {
+  if (isPowerAppsHost(host)) {
     // Studio links carry the app as app-id=/providers/Microsoft.PowerApps/apps/<guid>.
     const appParam = u.searchParams.get("app-id") ?? "";
     const appId = lower(GUID_RE.exec(appParam)?.[0]);
