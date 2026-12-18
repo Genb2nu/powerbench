@@ -200,7 +200,13 @@ export async function hasSharePointAccess(): Promise<boolean> {
 
 /** Must run from a click: Chrome shows its own prompt. */
 export async function askSharePointAccess(): Promise<boolean> {
-  return chrome.permissions.request({ origins: SP_ORIGINS });
+  try {
+    return await chrome.permissions.request({ origins: SP_ORIGINS });
+  } catch (err) {
+    // E.g. "Only permissions specified in the manifest may be requested": an older copy of the
+    // extension is still loaded. Said plainly instead of an uncaught error.
+    throw new Error(`Chrome wouldn't ask for SharePoint access (${(err as Error).message}). Reload Powerbench on chrome://extensions, reload this page, then try again.`);
+  }
 }
 
 // ---------- remembered sites ----------

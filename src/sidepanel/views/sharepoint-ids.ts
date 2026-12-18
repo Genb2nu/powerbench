@@ -79,7 +79,11 @@ async function openSite(input: string): Promise<void> {
   } catch (err) {
     return act.toast((err as Error).message);
   }
-  if (!(await hasSharePointAccess()) && !(await askSharePointAccess())) return act.toast("Powerbench needs permission to read SharePoint for this.");
+  try {
+    if (!(await hasSharePointAccess()) && !(await askSharePointAccess())) return act.toast("Powerbench needs permission to read SharePoint for this.");
+  } catch (err) {
+    return act.toast((err as Error).message);
+  }
   st = { path: [] };
   await step("Reading the site…", async () => {
     st.site = await readSite(url);
