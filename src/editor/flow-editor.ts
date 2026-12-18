@@ -31,11 +31,14 @@ export type FlowEditorOptions = {
   copy(text: string, toast: string): void;
   toast(message: string): void;
   openTab(url: string): void;
-  /** Opens the copy-to-another-environment tool (side panel only). */
+  /** Opens the copy-to-another-environment tool. */
   openCopy?: () => void;
+  /** Opens the connection references tool for this flow. */
+  openConnRefs?: () => void;
 };
 
-type Handle = { dispose(): void };
+/** dirty: the editor holds changes that are not saved to the flow. */
+export type Handle = { dispose(): void; dirty(): boolean };
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const el = document.createElement(tag);
@@ -58,12 +61,13 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
   container.replaceChildren(root);
 
   let editor: monaco.editor.IStandaloneCodeEditor | undefined;
+  let isDirty = () => false;
   let disposed = false;
 
   loadFlow(opts.orgUrl, opts.flowId).then(
     (flow) => {
       if (disposed) return;
-      editor = render(root, flow, opts);
+      ({ editor, isDirty } = render(root, flow, opts));
     },
     (err: Error) => {
       if (disposed) return;
@@ -73,6 +77,7 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
   );
 
   return {
+    dirty: () => isDirty(),
     dispose() {
       disposed = true;
       editor?.getModel()?.dispose();
@@ -81,7 +86,11 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
   };
 }
 
-function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): monaco.editor.IStandaloneCodeEditor {
+function render(
+  root: HTMLElement,
+  flow: LoadedFlow,
+  opts: FlowEditorOptions,
+): { editor: monaco.editor.IStandaloneCodeEditor; isDirty(): boolean } {
   let saved = flow.json; // what the flow holds now
   let modifiedOn = flow.modifiedOn;
   let outline = buildOutline(saved);
@@ -196,9 +205,37 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
     updateSub();
   };
 
+  // Checks the JSON here, without saving: the same checks Save runs.
+  const validate = () => {
+    problems = validateFlowJson(text());
+    showProblems();
+    const errors = problems.filter((p) => p.severity === "error").length;
+    const warnings = problems.length - errors;
+    if (!problems.length) opts.toast("No problems found.");
+    else opts.toast(`${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}. See the list above the code.`);
+  };
+
+  // Downloads the whole flow (definition and connection references) as a .json file.
+  const exportJson = () => {
+    const blob = new Blob([text()], { type: "application/json" });
+    const a = h("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${flow.name.replace(/[\\/:*?"<>|]+/g, "_").trim() || "flow"}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    opts.toast(`Downloaded ${a.download}`);
+  };
+
+  // Main actions first, then the everyday editing helpers.
   const toolbar = h("div", "actions fe-toolbar");
-  toolbar.append(
-    saveBtn,
+  toolbar.append(saveBtn, btn("Validate", validate), btn("Export JSON", exportJson));
+  if (opts.openConnRefs) toolbar.append(btn("Connection references", opts.openConnRefs));
+  if (opts.openCopy) toolbar.append(btn("Copy to environment…", opts.openCopy));
+
+  const tools = h("div", "actions fe-toolbar fe-tools");
+  tools.append(
     revertBtn,
     btn("Copy whole flow", () => opts.copy(text(), "Copied the whole flow: definition and connection references")),
     btn("Copy action", copyAction),
@@ -206,15 +243,14 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
     btn("Expand all", () => void editor.getAction("editor.unfoldAll")?.run()),
   );
   if (!opts.maximized) {
-    toolbar.append(
+    tools.append(
       btn("Maximize", () => {
         const q = new URLSearchParams({ org: opts.orgUrl, env: opts.environmentId, flow: opts.flowId });
         opts.openTab(chrome.runtime.getURL(`editor/index.html?${q}`));
       }),
     );
   }
-  if (opts.openCopy) toolbar.append(btn("Save a copy to another environment…", opts.openCopy));
-  toolbar.append(backupsSel);
+  tools.append(backupsSel);
 
   // ----- problems: listed under the toolbar and marked in the editor -----
   const problemsEl = h("div", "fe-problems");
@@ -325,8 +361,8 @@ function render(root: HTMLElement, flow: LoadedFlow, opts: FlowEditorOptions): m
 
   const split = h("div", "fe-split");
   split.append(outlineWrap, host);
-  root.replaceChildren(meta, toolbar, problemsEl, split);
+  root.replaceChildren(meta, toolbar, tools, problemsEl, split);
   syncDirty();
   void refreshBackups();
-  return editor;
+  return { editor, isDirty: () => text() !== saved };
 }

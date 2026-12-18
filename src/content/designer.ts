@@ -1,9 +1,10 @@
-// Runs on make.powerautomate.com. For now it only reports which flow is open.
-// The Editor button and the designer selection hook come after spike 2.
+// Runs on the maker portals. Reports which flow is open, keeps the page's request list
+// long enough to find its Dataverse address, and adds the JSON button to the designer.
 import { parseFlowUrl } from "../shared/context";
 import type { Message } from "../shared/messages";
 import { setDiscoveredEnvironments, type DiscoveredEnvironment } from "../shared/env-list";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
+import { ensureButton } from "./pane";
 
 // The side panel reads the page's Dataverse address from its request list
 // (see shared/discover.ts); the default list holds only 250 entries, too few for the designer.
@@ -20,7 +21,23 @@ function report(): void {
 
 // Power Automate is a single-page app, so watch for URL changes.
 report();
-setInterval(report, 1000);
+setInterval(() => {
+  report();
+  ensureButton();
+}, 1000);
+
+// The designer redraws its toolbar often: put the JSON button back soon after it does.
+let pending = 0;
+const observer = new MutationObserver(() => {
+  if (pending) return;
+  pending = window.setTimeout(() => {
+    pending = 0;
+    ensureButton();
+  }, 150);
+});
+const watch = () => observer.observe(document.body, { childList: true, subtree: true });
+if (document.body) watch();
+else document.addEventListener("DOMContentLoaded", watch, { once: true });
 
 // Environment list captured by content/env-capture.ts (page world).
 window.addEventListener("message", (e: MessageEvent) => {
