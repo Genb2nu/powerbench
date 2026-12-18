@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parsePage, webApiUrlFor } from "../src/shared/page";
+import { isPowerbenchPage, parsePage, webApiUrlFor } from "../src/shared/page";
 
 const ENV = "Default-1a2b3c4d-0000-0000-0000-000000000000";
 const FLOW = "7C1E2D3F-1111-2222-3333-44445555A90B";
@@ -90,4 +90,14 @@ test("Power Apps preview host is a Power Apps page", () => {
 
 test("look-alike hosts are not Power Platform pages", () => {
   assert.equal(parsePage(`https://make.powerautomate.com.evil.example/environments/${ENV}/flows/${FLOW}`).kind, "other");
+});
+
+test("toolbar icon is enabled only on pages Powerbench has tools for", () => {
+  assert.equal(isPowerbenchPage("https://make.powerautomate.com/environments/Default-1/flows"), true);
+  assert.equal(isPowerbenchPage("https://make.powerapps.com/"), true);
+  assert.equal(isPowerbenchPage("https://contoso.crm5.dynamics.com/main.aspx?pagetype=entitylist&etn=account"), true);
+  assert.equal(isPowerbenchPage("https://contoso.crm5.dynamics.com/api/data/v9.2/accounts"), false);
+  assert.equal(isPowerbenchPage("https://www.google.com/"), false);
+  assert.equal(isPowerbenchPage("chrome://extensions/"), false);
+  assert.equal(isPowerbenchPage(undefined), false);
 });
