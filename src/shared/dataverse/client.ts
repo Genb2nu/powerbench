@@ -10,8 +10,10 @@
 export const API_PATH = "/api/data/v9.2/";
 
 export class SignInNeeded extends Error {
+  readonly orgUrl: string;
   constructor(orgUrl: string) {
     super(`Open ${new URL(orgUrl).hostname} in a tab and sign in, then try again.`);
+    this.orgUrl = new URL(orgUrl).origin;
   }
 }
 
