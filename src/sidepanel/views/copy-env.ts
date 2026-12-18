@@ -9,7 +9,8 @@ import { isPowerAutomateHost } from "../../shared/page";
 import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, readRefs, type FlowRef } from "../../shared/flow/connrefs";
 import { autoMap, copyFlow, findFlowsByName, findSourceValues, retarget, type ExistingFlow, type RefMapping } from "../../shared/flow/copy";
-import { loadFlow, type LoadedFlow } from "../../shared/flow/load";
+import { openFlow, type LoadedFlow } from "../../shared/flow/load";
+import { toSolutionFormat, UNSUPPORTED_NOTE } from "../../shared/flow/flowapi";
 import { button, h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
 import { orgForm } from "./org-form";
@@ -23,7 +24,11 @@ type Target = {
 
 type State = {
   key: string;
-  sourceOrg: string;
+  /** Dataverse address of the source, when it has one. */
+  sourceOrg?: string;
+  environmentId: string;
+  /** A My flows flow, read through the Power Automate API and copied as a solution flow. */
+  myFlow?: boolean;
   sourceSolution?: string; // unique name
   flow?: LoadedFlow;
   refs: FlowRef[];
@@ -53,17 +58,12 @@ export function mountCopyEnv(body: HTMLElement, s: Situation, actions: ToolActio
     body.replaceChildren(h("p", { class: "note" }, "Open a solution flow in Power Automate to copy it."));
     return;
   }
-  if (!s.orgUrl) {
-    root = undefined;
-    body.replaceChildren(orgForm(s.environmentId, orgSaved));
-    return;
-  }
   const key = `${s.orgUrl}|${s.page.flowId}`;
   if (state?.key === key && root && body.contains(root)) return;
   root = h("div", { class: "view copy" });
   body.replaceChildren(root);
   if (state?.key !== key) {
-    state = { key, sourceOrg: s.orgUrl, refs: [], orgs: [], noDatabase: [], mapping: {}, name: "", mode: "create", solution: "", busy: false };
+    state = { key, sourceOrg: s.orgUrl, environmentId: s.environmentId ?? s.page.environmentId, refs: [], orgs: [], noDatabase: [], mapping: {}, name: "", mode: "create", solution: "", busy: false };
     void start(state, s.page.flowId, s.page.solutionId);
   }
   draw();
@@ -71,11 +71,14 @@ export function mountCopyEnv(body: HTMLElement, s: Situation, actions: ToolActio
 
 async function start(st: State, flowId: string, solutionId?: string): Promise<void> {
   try {
-    st.flow = await loadFlow(st.sourceOrg, flowId);
+    const flow = await openFlow({ orgUrl: st.sourceOrg, environmentId: st.environmentId, flowId });
+    st.myFlow = flow.source === "flowapi";
+    // A My flows flow uses connections; as a solution flow it needs connection references, mapped below.
+    st.flow = st.myFlow ? { ...flow, json: toSolutionFormat(flow.json) } : flow;
     st.refs = readRefs(st.flow.json);
     st.name = st.flow.name;
     await loadOrgs(st);
-    if (solutionId) {
+    if (solutionId && st.sourceOrg) {
       const sol = await dvGet<{ uniquename: string }>(st.sourceOrg, `solutions(${solutionId})?$select=uniquename`).catch(() => null);
       st.sourceSolution = sol?.uniquename;
     }
@@ -167,7 +170,20 @@ function draw(): void {
     return;
   }
   const parts: (HTMLElement | null)[] = [
-    h("div", { class: "fe-meta" }, h("strong", {}, st.flow.name), h("span", { class: "fe-sub" }, `From ${new URL(st.sourceOrg).hostname}`)),
+    h(
+      "div",
+      { class: "fe-meta" },
+      h("strong", {}, st.flow.name),
+      h("span", { class: "fe-sub" }, st.sourceOrg && !st.myFlow ? `From ${new URL(st.sourceOrg).hostname}` : "From My flows (read through the Power Automate API)"),
+    ),
+    st.myFlow
+      ? h(
+          "p",
+          { class: "note" },
+          "This is a My flows flow, which uses connections rather than connection references. The copy is created as a solution flow in the target's Dataverse: pick a connection reference there for each connector below, and the copy uses those. Your original flow and its connections are not changed. ",
+          h("span", { class: "muted", title: UNSUPPORTED_NOTE }, "(Read through an API Microsoft doesn't support for direct use.)"),
+        )
+      : null,
     targetPicker(st),
   ];
   const t = st.target;
@@ -243,7 +259,7 @@ function mappingCard(st: State, t: Target): HTMLElement {
   if (st.refs.length === 0) card.append(h("p", { class: "muted" }, "This flow uses no connection references."));
   for (const r of st.refs) {
     const list = t.refs.get(r.apiName) ?? [];
-    const label = h("div", { class: "cr-text" }, h("span", {}, connectorLabel(r.apiName)), h("code", { class: "muted" }, `now ${r.logicalName ?? r.key}`));
+    const label = h("div", { class: "cr-text" }, h("span", {}, connectorLabel(r.apiName)), h("code", { class: "muted" }, `now ${r.logicalName || `connection ${r.key}`}`));
     if (list.length === 0) {
       card.append(h("div", { class: "cr-row" }, label, h("span", { class: "cr-badge cr-not-found" }, "None there")));
       continue;

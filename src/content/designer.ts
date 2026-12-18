@@ -3,7 +3,7 @@
 // and adds the JSON button to the flow designer.
 import { parseEnvironmentList, setDiscoveredEnvironments } from "../shared/env-list";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
-import { ensureButton } from "./pane";
+import { ensureButton, openPane } from "./pane";
 
 // The side panel reads the page's Dataverse address from its request list
 // (see shared/discover.ts); the default list holds only 250 entries, too few for the designer.
@@ -75,7 +75,12 @@ function onPort(e: MessageEvent): void {
   port = e.ports[0];
   port.onmessage = (m: MessageEvent) => {
     if (!alive()) return stop();
-    const d = m.data as { type?: string; source?: string; ok?: boolean; reason?: string; json?: unknown };
+    const d = m.data as { type?: string; source?: string; ok?: boolean; reason?: string; json?: unknown; id?: number; status?: number };
+    if (d?.type === "flow-api-result" && typeof d.id === "number") {
+      calls.get(d.id)?.({ ok: !!d.ok, status: d.status, json: d.json, reason: d.reason });
+      calls.delete(d.id);
+      return;
+    }
     if (d?.type !== "environments") return;
     void (async () => {
       const count = d.ok === false ? 0 : await store(d.json).catch(() => 0);
@@ -105,11 +110,40 @@ function listNow(): Promise<ListReply> {
   });
 }
 
-// The side panel's Refresh list asks here.
-chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, reply) => {
-  if (msg?.type !== "powerbench:list-environments") return false;
-  void listNow().then(reply);
-  return true;
+// ---------- My flows: Flow API calls made by the page script for the editor ----------
+
+type CallReply = { ok: boolean; status?: number; json?: unknown; reason?: string };
+const calls = new Map<number, (r: CallReply) => void>();
+let nextId = 1;
+
+function flowCall(method: string, path: string, body: unknown): Promise<CallReply> {
+  if (!port) return Promise.resolve({ ok: false, reason: "not-ready" });
+  const id = nextId++;
+  return new Promise((resolve) => {
+    calls.set(id, resolve);
+    port!.postMessage({ type: "flow-api", id, method, path, body });
+    setTimeout(() => {
+      if (calls.delete(id)) resolve({ ok: false, reason: "timeout" });
+    }, 30000);
+  });
+}
+
+// Messages from Powerbench's own pages (other extensions and web pages can't send these).
+chrome.runtime.onMessage.addListener((msg: { type?: string; method?: string; path?: string; body?: unknown; tab?: string }, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  if (msg?.type === "powerbench:list-environments") {
+    void listNow().then(reply);
+    return true;
+  }
+  if (msg?.type === "powerbench:flow-api") {
+    void flowCall(String(msg.method), String(msg.path), msg.body).then(reply);
+    return true;
+  }
+  if (msg?.type === "powerbench:open-pane") {
+    void openPane(msg.tab).then(reply, () => reply(false));
+    return true;
+  }
+  return false;
 });
 
 // Refresh the list on every Power Automate visit, once the portal has signed in to its API.

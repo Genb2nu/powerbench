@@ -61,3 +61,6 @@
 /* inside the designer pane the pane bar already says Powerbench */
 .in-pane .editor-top { display: none; }
 .in-pane .body-editor { padding: 8px 10px 10px; }
+.fe-unsupported { border: 0; cursor: help; background: #fff5db; color: #6b4600; }
+.pane-ctls { margin-left: auto; display: flex; gap: 6px; align-items: center; padding-bottom: 4px; }
+.pane-ctl { padding: 3px 10px; font-size: 12px; }

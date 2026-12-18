@@ -39,6 +39,16 @@ export type ToolActions = {
   toast(message: string): void;
 };
 
+/** Asks the designer tab to open (or switch) its Powerbench pane. False if it can't. */
+async function openInPage(s: Situation, tab: string): Promise<boolean> {
+  if (s.tabId === undefined || typeof chrome === "undefined" || !chrome.tabs) return false;
+  try {
+    return (await chrome.tabs.sendMessage(s.tabId, { type: "powerbench:open-pane", tab })) === true;
+  } catch {
+    return false;
+  }
+}
+
 export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer";
 
 export type Tool = {
@@ -73,7 +83,8 @@ export const TOOLS: Tool[] = [
     icon: "code",
     group: "power-automate",
     availability: (s) => (flowOf(s) ? ready : needs(NEED_FLOW)),
-    run: (_s, act) => act.openView("flow-editor"),
+    // On the designer the editor opens in the page's own pane; elsewhere in the side panel.
+    run: (s, act) => openInPage(s, "json").then((ok) => (ok ? act.toast("Opened in the page, next to the designer.") : act.openView("flow-editor"))),
   },
   {
     id: "copy-env",
@@ -82,7 +93,7 @@ export const TOOLS: Tool[] = [
     icon: "send",
     group: "power-automate",
     availability: (s) => (flowOf(s) ? ready : needs("Open a solution flow in Power Automate to use this.")),
-    run: (_s, act) => act.openView("copy-env"),
+    run: (s, act) => openInPage(s, "copy-env").then((ok) => (ok ? act.toast("Opened in the page, next to the designer.") : act.openView("copy-env"))),
   },
   {
     id: "run-history",

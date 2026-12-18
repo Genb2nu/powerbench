@@ -5,7 +5,7 @@
 import { listConnectionReferences, SignInNeeded, type ConnectionReference } from "../../shared/dataverse/client";
 import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, groupByConnector, readRefs, repoint, type ConnectorGroup } from "../../shared/flow/connrefs";
-import { loadFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
+import { openFlow, saveFlow, SaveConflict, STATE_LABEL, type LoadedFlow } from "../../shared/flow/load";
 import { button, h } from "../dom";
 import type { Situation, ToolActions } from "../tools";
 import { orgForm } from "./org-form";
@@ -20,23 +20,34 @@ export function mountConnectionRefs(body: HTMLElement, s: Situation, actions: To
     body.replaceChildren(h("p", { class: "note" }, "Open a solution flow in Power Automate to use this."));
     return;
   }
-  if (!s.orgUrl) {
-    mounted = undefined;
-    body.replaceChildren(orgForm(s.environmentId, orgSaved));
-    return;
-  }
   const key = `${s.orgUrl}|${s.page.flowId}`;
   if (mounted?.key === key && body.contains(mounted.root)) return;
   const root = h("div", { class: "view cr" });
   mounted = { key, root };
   body.replaceChildren(root);
-  void load(root, s.orgUrl, s.page.flowId, actions);
+  const env = s.environmentId ?? s.page.environmentId;
+  void load(root, s.orgUrl, env, s.page.flowId, actions, () => {
+    // Asked only when the flow turns out to be a solution flow and the address is missing.
+    body.replaceChildren(orgForm(s.environmentId, orgSaved));
+  });
 }
 
-async function load(root: HTMLElement, orgUrl: string, flowId: string, actions: ToolActions): Promise<void> {
+async function load(root: HTMLElement, orgUrl: string | undefined, environmentId: string, flowId: string, actions: ToolActions, needOrg?: () => void): Promise<void> {
   root.replaceChildren(h("p", { class: "muted" }, "Loading connection references…"));
   try {
-    const flow = await loadFlow(orgUrl, flowId);
+    const flow = await openFlow({ orgUrl, environmentId, flowId });
+    if (flow.source === "flowapi") {
+      root.replaceChildren(
+        h("div", { class: "fe-meta" }, h("strong", {}, flow.name), h("span", { class: "fe-pill" }, STATE_LABEL[flow.state] ?? `State ${flow.state}`)),
+        h(
+          "p",
+          { class: "note" },
+          "This is a My flows flow (not in a solution), so it uses connections directly rather than connection references. Change a step's connection in the designer. Copy to environment can turn it into a solution flow that uses connection references there.",
+        ),
+      );
+      return;
+    }
+    if (!orgUrl) return needOrg?.();
     const groups = groupByConnector(readRefs(flow.json));
     const options = new Map<string, ConnectionReference[] | Error>();
     await Promise.all(
@@ -168,7 +179,7 @@ function groupCard(root: HTMLElement, orgUrl: string, flowId: string, data: Load
       await addBackup(orgUrl, data.flow.workflowId, { savedAt: new Date().toISOString(), name: data.flow.name, json: data.flow.json });
       await saveFlow(orgUrl, data.flow.workflowId, p.json, data.flow.modifiedOn, force);
       actions.toast(`Saved. ${connectorLabel(g.apiName)} steps now use ${select.value}.`);
-      await load(root, orgUrl, flowId, actions);
+      await load(root, orgUrl, data.flow.environmentId ?? "", flowId, actions);
     } catch (err) {
       apply.disabled = false;
       describe();

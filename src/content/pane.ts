@@ -112,12 +112,32 @@ async function savedWidth(): Promise<number> {
 
 export function closePane(): void {
   document.getElementById(PANE_ID)?.remove();
+  window.removeEventListener("message", onFrameMessage);
+}
+
+let paneControl: ((action: string) => void) | undefined;
+
+/** Full width / Close buttons live in the editor frame's tab row and post here. */
+function onFrameMessage(e: MessageEvent): void {
+  const frame = document.querySelector<HTMLIFrameElement>(`#${PANE_ID} iframe`);
+  if (!frame || e.source !== frame.contentWindow || e.origin !== new URL(chrome.runtime.getURL("")).origin) return;
+  if (e.data?.type === "powerbench:pane" && typeof e.data.action === "string") paneControl?.(e.data.action);
 }
 
 export async function togglePane(): Promise<void> {
   if (document.getElementById(PANE_ID)) return closePane();
+  await openPane();
+}
+
+/** Opens the pane (or switches its tab if open). False when this isn't a flow designer page. */
+export async function openPane(tab?: string): Promise<boolean> {
   const ctx = designerFlow();
-  if (!ctx) return;
+  if (!ctx) return false;
+  const open = document.querySelector<HTMLIFrameElement>(`#${PANE_ID} iframe`);
+  if (open) {
+    if (tab) open.contentWindow?.postMessage({ type: "powerbench:show", tab }, new URL(chrome.runtime.getURL("")).origin);
+    return true;
+  }
 
   let fraction = await savedWidth();
   let full = false;
@@ -134,59 +154,40 @@ export async function togglePane(): Promise<void> {
     background: "#ffffff",
     boxShadow: "-6px 0 24px rgb(0 0 0 / 0.18)",
   } satisfies Partial<CSSStyleDeclaration>);
-  // The bar's buttons live in a shadow root so the page's styles can't reach them. The
-  // frame does not: in testing, a frame drawn from inside a shadow root took no clicks.
   const grip = document.createElement("div");
   grip.title = "Drag to resize";
   Object.assign(grip.style, { width: "6px", cursor: "col-resize", background: "#e3e6ea", flexShrink: "0" } satisfies Partial<CSSStyleDeclaration>);
   grip.addEventListener("pointerenter", () => (grip.style.background = BRAND));
   grip.addEventListener("pointerleave", () => !grip.hasPointerCapture?.(0) && (grip.style.background = "#e3e6ea"));
-  const main = document.createElement("div");
-  Object.assign(main.style, { flex: "1", display: "flex", flexDirection: "column", minWidth: "0" } satisfies Partial<CSSStyleDeclaration>);
-  const barHost = document.createElement("div");
-  const shadow = barHost.attachShadow({ mode: "open" });
-  shadow.innerHTML = `
-    <style>
-      :host { all: initial; display: block; }
-      .bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-bottom: 1px solid #e3e6ea; font: 13px "Segoe UI", system-ui, sans-serif; color: #1b1f24; background: #fff; }
-      .title { font-weight: 700; display: flex; align-items: center; gap: 6px; color: ${BRAND}; }
-      .sp { flex: 1; }
-      button { font: inherit; border: 1px solid #d0d5db; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; color: #3d444d; }
-      button:hover { border-color: ${BRAND}; color: #1b1f24; }
-    </style>
-    <div class="bar">
-      <span class="title">${CODE_ICON}Powerbench</span>
-      <span class="sp"></span>
-      <button class="full" type="button">Full width</button>
-      <button class="close" type="button" aria-label="Close the JSON pane">Close</button>
-    </div>`;
   const frame = document.createElement("iframe");
   const q = new URLSearchParams({ flow: ctx.flowId, env: ctx.environmentId, mode: "pane" });
   if (ctx.solutionId) q.set("sol", ctx.solutionId);
+  if (tab) q.set("tab", tab);
   frame.src = chrome.runtime.getURL(`editor/index.html?${q}`);
   frame.allow = "clipboard-read; clipboard-write";
   frame.title = "Powerbench flow editor";
-  Object.assign(frame.style, { flex: "1", border: "0", width: "100%", minHeight: "0", display: "block" } satisfies Partial<CSSStyleDeclaration>);
-  main.append(barHost, frame);
-  host.append(grip, main);
+  Object.assign(frame.style, { flex: "1", border: "0", minWidth: "0", height: "100%", display: "block" } satisfies Partial<CSSStyleDeclaration>);
+  host.append(grip, frame);
 
   const apply = () => {
     host.style.width = full ? "100vw" : `${Math.max(MIN_PX, Math.round(window.innerWidth * fraction))}px`;
-    (shadow.querySelector(".full") as HTMLButtonElement).textContent = full ? "Split view" : "Full width";
   };
   apply();
   window.addEventListener("resize", apply);
-
-  shadow.querySelector(".close")!.addEventListener("click", closePane);
-  shadow.querySelector(".full")!.addEventListener("click", () => {
-    full = !full;
-    apply();
-  });
+  paneControl = (action) => {
+    if (action === "close") closePane();
+    else if (action === "full" || action === "split") {
+      full = action === "full";
+      apply();
+    }
+  };
+  window.addEventListener("message", onFrameMessage);
 
   // Drag the left edge to resize; remembered for next time.
   grip.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     full = false;
+    frame.contentWindow?.postMessage({ type: "powerbench:full", full: false }, new URL(chrome.runtime.getURL("")).origin);
     grip.style.background = BRAND;
     grip.setPointerCapture(e.pointerId);
     frame.style.pointerEvents = "none";
@@ -206,4 +207,5 @@ export async function togglePane(): Promise<void> {
   });
 
   document.body.append(host);
+  return true;
 }
