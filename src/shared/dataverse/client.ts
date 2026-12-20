@@ -1,11 +1,11 @@
-// Read-only Dataverse Web API calls, using the user's existing browser sign-in.
+// Dataverse Web API calls, using the user's existing browser sign-in.
 //
 // Two ways to send a request, tried in this order:
 //  1. Inside an open tab of the same org (a model-driven app). The request is
 //     same-origin there, so the sign-in cookie always applies.
-//  2. Straight from the extension, with cookies, relying on the host permission
-//     for *.dynamics.com. Whether the cookie is sent this way is still to be
-//     confirmed on a real tenant (auth spike); if not, the error says to open the org.
+//  2. Through the service worker (see shared/top-fetch). The worker is in no page, so its
+//     requests carry the sign-in like a tab does. A frame inside a maker portal cannot rely
+//     on that cookie itself: third-party cookie blocking strips it from a cross-site request.
 
 export const API_PATH = "/api/data/v9.2/";
 

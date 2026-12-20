@@ -285,9 +285,12 @@ export function connectorLabel(apiName: string): string {
  * Merges several connectors at once, each onto the key chosen for it (apiName -> key), and
  * repairs steps with missing keys. One JSON out, so the whole flow is saved in one go.
  */
-export function mergeAll(json: string, choices: Record<string, string>): RepointResult & { connectors: number } {
+/** Several connectors in one pass, so there is no single target key. */
+export type MergeAllResult = Omit<RepointResult, "targetKey"> & { connectors: number };
+
+export function mergeAll(json: string, choices: Record<string, string>): MergeAllResult {
   let out = json;
-  const total: RepointResult = { json, targetKey: "", moved: 0, changed: 0, from: [], removed: [], fixed: 0, unresolved: [] };
+  const total: Omit<RepointResult, "targetKey"> = { json, moved: 0, changed: 0, from: [], removed: [], fixed: 0, unresolved: [] };
   let connectors = 0;
   for (const [apiName, key] of Object.entries(choices)) {
     const r = mergeOntoKey(out, apiName, key);
