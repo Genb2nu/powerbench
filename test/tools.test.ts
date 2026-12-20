@@ -55,3 +55,17 @@ test("connection references open from the Flow editor, not from a Home tile", ()
   assert.equal(TOOLS.some((t) => t.id === "connection-refs"), false);
   assert.ok(TOOLS.some((t) => t.id === "flow-editor"));
 });
+
+test("Flow owners and Data sources need a known Dataverse address", () => {
+  const url = `https://make.powerautomate.com/environments/${ENV}/flows`;
+  assert.equal(state(url, "flow-owners"), "needs-page");
+  assert.equal(state(url, "data-sources"), "needs-page");
+  const known = { [ENV]: "https://contoso.crm.dynamics.com" };
+  assert.equal(state(url, "flow-owners", known), "ready");
+  assert.equal(state(url, "data-sources", known), "ready");
+});
+
+test("no tool is left as a dead tile", () => {
+  const planned = TOOLS.filter((t) => t.availability({ page: parsePage(""), environmentId: undefined, orgUrl: undefined }).state === "later");
+  assert.deepEqual(planned.map((t) => t.id), ["formula-search"]);
+});

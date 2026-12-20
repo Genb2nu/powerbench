@@ -70,9 +70,12 @@ async function send(orgUrl: string, path: string, req: Req): Promise<Raw> {
   return raw;
 }
 
+/** Asks for every annotation, not just formatted values: lookups then say which table they point at. */
+export const ALL_ANNOTATIONS = { Prefer: 'odata.include-annotations="*"' };
+
 /** GET a Web API path (relative to /api/data/v9.2/) and parse the JSON. */
-export async function dvGet<T>(orgUrl: string, path: string): Promise<T> {
-  const raw = await send(orgUrl, path, { method: "GET" });
+export async function dvGet<T>(orgUrl: string, path: string, headers?: Record<string, string>): Promise<T> {
+  const raw = await send(orgUrl, path, { method: "GET", headers });
   try {
     return JSON.parse(raw.text) as T;
   } catch {
@@ -264,4 +267,195 @@ export async function listConnectionReferences(orgUrl: string, apiName: string):
     connectionId: r.connectionid || null,
     owner: r["_ownerid_value@OData.Community.Display.V1.FormattedValue"] ?? "",
   }));
+}
+
+// ---------- flows and their owners ----------
+
+/** Modern cloud flows (the ones Power Automate shows); 5 is the "Modern Flow" category. */
+export const MODERN_FLOW_CATEGORY = 5;
+
+export type FlowSummary = {
+  /** The row id. */
+  workflowId: string;
+  /** The id a Power Automate URL uses, which is not always the row id. */
+  urlId: string;
+  name: string;
+  /** 0 Off (draft), 1 On, 2 Suspended. */
+  state: number;
+  modifiedOn: string;
+  owner: string;
+  /** systemuser or team: a team-owned flow has no single person to ask. */
+  ownerType: "user" | "team" | "";
+};
+
+type FlowOwnerRow = {
+  workflowid: string;
+  workflowidunique: string;
+  name: string;
+  statecode: number;
+  modifiedon: string;
+  "_ownerid_value@OData.Community.Display.V1.FormattedValue"?: string;
+  "_ownerid_value@Microsoft.Dynamics.CRM.lookuplogicalname"?: string;
+};
+
+/** Rows to summaries. Separate from the call so it can be tested without a tenant. */
+export function toFlowSummaries(rows: FlowOwnerRow[]): FlowSummary[] {
+  return rows
+    .map((r) => ({
+      workflowId: r.workflowid,
+      urlId: r.workflowidunique || r.workflowid,
+      name: r.name,
+      state: r.statecode,
+      modifiedOn: r.modifiedon,
+      owner: r["_ownerid_value@OData.Community.Display.V1.FormattedValue"] ?? "",
+      ownerType: (r["_ownerid_value@Microsoft.Dynamics.CRM.lookuplogicalname"] === "team"
+        ? "team"
+        : r["_ownerid_value@Microsoft.Dynamics.CRM.lookuplogicalname"]
+          ? "user"
+          : "") as FlowSummary["ownerType"],
+    }))
+    .sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name));
+}
+
+/** Every cloud flow in the environment, with who owns it. */
+export async function listFlowsWithOwners(orgUrl: string): Promise<FlowSummary[]> {
+  // Only "*" brings the lookuplogicalname annotation that says whether the owner is a team.
+  const res = await dvGet<{ value: FlowOwnerRow[] }>(
+    orgUrl,
+    "workflows?$select=workflowid,workflowidunique,name,statecode,modifiedon,_ownerid_value" +
+      `&$filter=category eq ${MODERN_FLOW_CATEGORY}&$orderby=name&$top=5000`,
+    ALL_ANNOTATIONS,
+  );
+  return toFlowSummaries(res.value);
+}
+
+/** Flows grouped by owner, most flows first. */
+export function byOwner(flows: FlowSummary[]): { owner: string; ownerType: FlowSummary["ownerType"]; flows: FlowSummary[] }[] {
+  const map = new Map<string, { owner: string; ownerType: FlowSummary["ownerType"]; flows: FlowSummary[] }>();
+  for (const f of flows) {
+    const key = f.owner || "(no owner)";
+    const g = map.get(key) ?? { owner: key, ownerType: f.ownerType, flows: [] };
+    g.flows.push(f);
+    map.set(key, g);
+  }
+  return [...map.values()].sort((a, b) => b.flows.length - a.flows.length || a.owner.localeCompare(b.owner));
+}
+
+// ---------- canvas apps and what they connect to ----------
+
+export type AppConnection = {
+  /** shared_sharepointonline, shared_office365, ... */
+  connector: string;
+  displayName: string;
+  /** The names the app knows each data source by. */
+  dataSources: string[];
+  /** For SharePoint and similar: which site each list came from. */
+  sets: { set: string; dataSources: string[] }[];
+  tier: string;
+  custom: boolean;
+};
+
+export type AppTable = { name: string; logicalName: string; entitySetName: string };
+
+export type CanvasApp = {
+  id: string;
+  name: string;
+  displayName: string;
+  owner: string;
+  modifiedOn: string;
+  /** Power Apps stores the app version as the time it was published. */
+  version: string;
+  connections: AppConnection[];
+  tables: AppTable[];
+};
+
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** "/providers/microsoft.powerapps/apis/shared_sharepointonline" -> "shared_sharepointonline". */
+function connectorOf(ref: Json): string {
+  const id = typeof ref?.id === "string" ? ref.id : "";
+  return /\/apis\/([^/]+)$/i.exec(id)?.[1] ?? "";
+}
+
+/** The app's connections, from the canvasapp row's connectionreferences JSON. */
+export function parseAppConnections(raw: string | null): AppConnection[] {
+  if (!raw) return [];
+  let refs: Json;
+  try {
+    refs = JSON.parse(raw) as Json;
+  } catch {
+    return [];
+  }
+  const out: AppConnection[] = [];
+  for (const ref of Object.values(refs)) {
+    const r = ref as Json;
+    if (!r || typeof r !== "object") continue;
+    const sets: AppConnection["sets"] = [];
+    for (const [set, body] of Object.entries((r.dataSets ?? {}) as Json))
+      sets.push({ set, dataSources: Object.keys((body as Json)?.dataSources ?? {}) });
+    out.push({
+      connector: connectorOf(r),
+      displayName: typeof r.displayName === "string" ? r.displayName : connectorOf(r),
+      dataSources: Array.isArray(r.dataSources) ? r.dataSources.map(String) : [],
+      sets,
+      tier: typeof r.apiTier === "string" ? r.apiTier : "",
+      custom: r.isCustomApiConnection === true,
+    });
+  }
+  return out.sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
+/** The Dataverse tables the app uses, from the canvasapp row's databasereferences JSON. */
+export function parseAppTables(raw: string | null): AppTable[] {
+  if (!raw) return [];
+  let db: Json;
+  try {
+    db = JSON.parse(raw) as Json;
+  } catch {
+    return [];
+  }
+  const out: AppTable[] = [];
+  for (const entry of Object.values(db))
+    for (const [name, d] of Object.entries(((entry as Json)?.dataSources ?? {}) as Json))
+      out.push({
+        name,
+        logicalName: String((d as Json)?.logicalName ?? ""),
+        entitySetName: String((d as Json)?.entitySetName ?? ""),
+      });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+type CanvasAppRow = {
+  canvasappid: string;
+  name: string;
+  displayname: string;
+  connectionreferences: string | null;
+  databasereferences: string | null;
+  lastmodifiedtime: string;
+  appversion: string | null;
+  "_ownerid_value@OData.Community.Display.V1.FormattedValue"?: string;
+};
+
+export function toCanvasApps(rows: CanvasAppRow[]): CanvasApp[] {
+  return rows
+    .map((r) => ({
+      id: r.canvasappid,
+      name: r.name,
+      displayName: r.displayname || r.name,
+      owner: r["_ownerid_value@OData.Community.Display.V1.FormattedValue"] ?? "",
+      modifiedOn: r.lastmodifiedtime,
+      version: r.appversion ?? "",
+      connections: parseAppConnections(r.connectionreferences),
+      tables: parseAppTables(r.databasereferences),
+    }))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+}
+
+/** Every canvas app in the environment, with the connections and tables it uses. */
+export async function listCanvasApps(orgUrl: string): Promise<CanvasApp[]> {
+  const res = await dvGet<{ value: CanvasAppRow[] }>(
+    orgUrl,
+    "canvasapps?$select=canvasappid,name,displayname,connectionreferences,databasereferences,lastmodifiedtime,appversion,_ownerid_value&$top=5000",
+  );
+  return toCanvasApps(res.value);
 }

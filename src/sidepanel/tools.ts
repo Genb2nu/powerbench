@@ -49,7 +49,7 @@ async function openInPage(s: Situation, tab: string): Promise<boolean> {
   }
 }
 
-export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer" | "sharepoint-ids";
+export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer" | "sharepoint-ids" | "flow-owners" | "data-sources";
 
 export type Tool = {
   id: string;
@@ -170,11 +170,11 @@ export const TOOLS: Tool[] = [
   {
     id: "data-sources",
     label: "Data sources",
-    description: "List an app's data sources",
+    description: "What a canvas app connects to: connectors, lists and tables",
     icon: "db",
     group: "power-apps",
-    availability: () => later,
-    run: () => undefined,
+    availability: (s) => (s.orgUrl ? ready : needs(NEED_ORG)),
+    run: (_s, act) => act.openView("data-sources"),
   },
   {
     id: "copy-app-id",
@@ -255,8 +255,8 @@ export const TOOLS: Tool[] = [
     description: "See who owns the flows in this environment",
     icon: "users",
     group: "environment",
-    availability: () => later,
-    run: () => undefined,
+    availability: (s) => (s.orgUrl ? ready : needs(NEED_ORG)),
+    run: (_s, act) => act.openView("flow-owners"),
   },
 ];
 
