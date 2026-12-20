@@ -139,6 +139,13 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; method?: string; pat
     void flowCall(String(msg.method), String(msg.path), msg.body).then(reply);
     return true;
   }
+  if (msg?.type === "powerbench:reload-page") {
+    // Powerbench saved this flow, so the designer is showing the old version. It cannot be
+    // patched from outside; reloading is the only way to make it show what was saved.
+    reply(true);
+    setTimeout(() => location.reload(), 0);
+    return false;
+  }
   if (msg?.type === "powerbench:open-pane") {
     void openPane(msg.tab).then(reply, () => reply(false));
     return true;
