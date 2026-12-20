@@ -8,7 +8,7 @@
 //   table   the workbook table ID ("{…}"), or its name, which the connector also accepts
 // What the SharePoint connector stores: dataset = site address, table = list or library GUID.
 
-import { signInOnce } from "./dataverse/signin";
+import { signInOnce, signInPage } from "./dataverse/signin";
 export class SharePointSignIn extends Error {
   constructor(host: string) {
     super(`Powerbench couldn't sign in to ${host} by itself. Open ${host} in a tab, sign in, then try again.`);
@@ -88,7 +88,7 @@ export async function spGet<T>(url: string): Promise<T> {
     // Calls made at the same time share one sign-in; a failed one isn't retried this session.
     if (!(err instanceof SharePointSignIn)) throw err;
     const origin = new URL(url).origin;
-    const signing = signInOnce(`${origin}/_api/web?$select=Title`);
+    const signing = signInOnce(signInPage(origin));
     if (!(await signing)) throw err;
     return spGetOnce<T>(url);
   }

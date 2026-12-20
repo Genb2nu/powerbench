@@ -33,3 +33,9 @@ test("record columns skip annotations; cells prefer formatted values", () => {
   assert.equal(cellText(rows[0]!, "obj"), '{"a":1}');
   assert.equal(cellText(rows[0]!, "empty"), "");
 });
+
+import { signInPage } from "../src/shared/dataverse/signin";
+test("sign-in opens the environment's root, never an API address", () => {
+  assert.equal(signInPage("https://org2676c13f.crm5.dynamics.com/api/data/v9.2/WhoAmI"), "https://org2676c13f.crm5.dynamics.com/");
+  assert.equal(signInPage("https://contoso.sharepoint.com/_api/web?$select=Title"), "https://contoso.sharepoint.com/");
+});
