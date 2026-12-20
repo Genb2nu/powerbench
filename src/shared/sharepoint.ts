@@ -9,6 +9,7 @@
 // What the SharePoint connector stores: dataset = site address, table = list or library GUID.
 
 import { signInOnce, signInPage } from "./dataverse/signin";
+import { topFetch } from "./top-fetch";
 export class SharePointSignIn extends Error {
   constructor(host: string) {
     super(`Powerbench couldn't sign in to ${host} by itself. Open ${host} in a tab, sign in, then try again.`);
@@ -121,8 +122,7 @@ async function spGetOnce<T>(url: string): Promise<T> {
     });
     raw = res?.result as Raw;
   } else {
-    const r = await fetch(url, { credentials: "include", headers: HEADERS, redirect: "manual" });
-    raw = { ok: r.ok, status: r.status, text: r.type === "opaqueredirect" ? "" : await r.text(), redirected: r.type === "opaqueredirect" };
+    raw = await topFetch(url, { method: "GET", headers: HEADERS });
   }
   if (!raw || raw.redirected || raw.status === 0 || raw.status === 401 || raw.status === 403) throw new SharePointSignIn(u.hostname);
   if (!raw.ok) {

@@ -1,7 +1,10 @@
 // Service worker: opens the side panel when the toolbar icon is clicked, and keeps the icon
 // in step with the tab: an amber dot on Power Platform pages, the plain tile elsewhere.
-// Pages and the side panel read what they need from the tabs and storage, so no messages pass through here.
+// It also makes Dataverse and SharePoint requests for the extension's pages (see shared/top-fetch).
 import { isPowerbenchPage } from "../shared/page";
+import { serveTopFetch } from "../shared/top-fetch";
+
+serveTopFetch();
 
 // Clicking the toolbar icon opens the side panel.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
