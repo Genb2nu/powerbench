@@ -131,6 +131,17 @@ the service's refusals into a readable explanation naming the affected steps.
 `flow/connrefs.ts` is the pure core (group by connector, detect duplicates and dangling keys,
 repoint, merge) and handles both `OpenApiConnection` and legacy `ApiConnection` steps.
 
+### Staying in step with the designer
+
+`flow/designer-sync.ts` watches the flow's **modified time**, not the designer's requests.
+That was tried and does not work: the designer validates through `checkFlowErrors` and
+`checkFlowWarnings`, which carry the flow id and would raise false alarms, and the v3 designer
+saves through `*.environment.api.powerplatform.com` rather than the Flow API, so the save route
+differs per flow type. Polling the server is route-agnostic and also catches changes made by
+other people in other tabs. The other direction cannot patch the designer in place, so it
+reloads its tab (`powerbench:reload-page`, handled in `content/designer.ts`) and only for tabs
+whose URL is that flow's designer.
+
 ### Host lists
 
 `static/manifest.json` (`host_permissions`, `content_scripts`, `web_accessible_resources`) and
