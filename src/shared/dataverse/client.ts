@@ -26,6 +26,8 @@ export class DataverseError extends Error {
   }
 }
 
+import { topFetch } from "../top-fetch";
+
 type Raw = { ok: boolean; status: number; text: string; redirected: boolean };
 
 const HEADERS = {
@@ -56,14 +58,7 @@ async function viaTab(tabId: number, url: string, req: Req): Promise<Raw> {
 }
 
 async function direct(url: string, req: Req): Promise<Raw> {
-  const r = await fetch(url, {
-    method: req.method,
-    credentials: "include",
-    headers: { ...HEADERS, ...req.headers },
-    body: req.body,
-    redirect: "manual",
-  });
-  return { ok: r.ok, status: r.status, text: r.type === "opaqueredirect" ? "" : await r.text(), redirected: r.type === "opaqueredirect" };
+  return topFetch(url, { method: req.method, headers: { ...HEADERS, ...req.headers }, body: req.body });
 }
 
 async function send(orgUrl: string, path: string, req: Req): Promise<Raw> {
