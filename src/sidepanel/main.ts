@@ -11,6 +11,8 @@ import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
 import { mountConnectionRefs } from "./views/connection-refs";
 import { mountCopyEnv } from "./views/copy-env";
+import { mountDataSources } from "./views/data-sources";
+import { mountFlowOwners } from "./views/flow-owners";
 import { mountSharePointIds } from "./views/sharepoint-ids";
 import { statusPill } from "./status-pill";
 import { mountFlowEditorView, unmountFlowEditor } from "./views/flow-editor-view";
@@ -197,7 +199,6 @@ function renderTiles(container: HTMLElement): void {
 }
 
 // ---------- tool views ----------
-// The Flow editor, Connection references and API viewer arrive in the next pull requests.
 
 const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }> = {
   "flow-editor": { label: "Flow editor", group: "power-automate", next: "" },
@@ -205,6 +206,8 @@ const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }>
   "copy-env": { label: "Copy to another environment", group: "power-automate", next: "" },
   "api-viewer": { label: "API viewer", group: "dataverse", next: "" },
   "sharepoint-ids": { label: "SharePoint IDs", group: "power-automate", next: "" },
+  "flow-owners": { label: "Flow owners", group: "environment", next: "" },
+  "data-sources": { label: "Data sources", group: "power-apps", next: "" },
 };
 
 function renderView(view: ViewId): void {
@@ -219,6 +222,14 @@ function renderView(view: ViewId): void {
   }
   if (view === "sharepoint-ids") {
     mountSharePointIds(bodyEl, actions);
+    return;
+  }
+  if (view === "flow-owners") {
+    mountFlowOwners(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
+  if (view === "data-sources") {
+    mountDataSources(bodyEl, { situation, actions, orgSaved: () => void refresh() });
     return;
   }
   if (view === "copy-env") {
