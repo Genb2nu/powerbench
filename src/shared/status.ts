@@ -4,7 +4,7 @@
 // - SharePoint: the browser's sign-in to the SharePoint address (SharePoint IDs).
 
 import { dvGet, SignInNeeded } from "./dataverse/client";
-import { signInOnce } from "./dataverse/signin";
+import { signInOnce, signInPage } from "./dataverse/signin";
 import { isPowerAutomateHost } from "./page";
 import { hasSharePointAccess, knownTenant, spSignedIn } from "./sharepoint";
 
@@ -46,7 +46,7 @@ async function dataverseState(orgUrl?: string): Promise<ServiceState> {
     await dvGet(orgUrl, "WhoAmI");
     return { ...base, state: "on", detail: `Signed in to ${host}.` };
   } catch (err) {
-    if (err instanceof SignInNeeded) return { ...base, state: "off", detail: `Not signed in to ${host} yet.`, signInUrl: `${new URL(orgUrl).origin}/api/data/v9.2/WhoAmI` };
+    if (err instanceof SignInNeeded) return { ...base, state: "off", detail: `Not signed in to ${host} yet.`, signInUrl: signInPage(orgUrl) };
     return { ...base, state: "off", detail: `${host}: ${(err as Error).message}` };
   }
 }
@@ -59,7 +59,7 @@ async function sharePointState(): Promise<ServiceState> {
   if (!(await hasSharePointAccess())) return { ...base, state: "na", detail: `Not allowed yet: SharePoint IDs asks once.` };
   return (await spSignedIn(tenant))
     ? { ...base, state: "on", detail: `Signed in to ${host}.` }
-    : { ...base, state: "off", detail: `Not signed in to ${host} yet.`, signInUrl: `${tenant}/_api/web?$select=Title` };
+    : { ...base, state: "off", detail: `Not signed in to ${host} yet.`, signInUrl: signInPage(tenant) };
 }
 
 export async function checkSignIns(orgUrl?: string): Promise<ServiceState[]> {

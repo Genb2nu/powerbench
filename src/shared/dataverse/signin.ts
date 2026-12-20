@@ -13,7 +13,7 @@ const LOGIN_HOST_RE = /(^|\.)login\.(microsoftonline\.com|microsoftonline\.us|li
  * and closes itself when done. False if the user closes it or it takes too long.
  */
 export async function signInTo(orgUrl: string, timeoutMs = 120_000): Promise<boolean> {
-  return signInAt(`${new URL(orgUrl).origin}/api/data/v9.2/WhoAmI`, timeoutMs);
+  return signInAt(orgUrl, timeoutMs);
 }
 
 const attempts = new Map<string, Promise<boolean>>();
@@ -34,10 +34,20 @@ export function signInOnce(url: string, force = false): Promise<boolean> {
   return p;
 }
 
+/**
+ * The page to open to sign in to an address: its root (e.g. https://org.crm5.dynamics.com/),
+ * which sends a browser to Microsoft's sign-in. An API address such as /api/data/v9.2/WhoAmI
+ * doesn't: it just answers 401 on the same origin, which also looked like "signed in".
+ * API addresses stay for checking whether the sign-in works, never as the page to open.
+ */
+export function signInPage(url: string): string {
+  return `${new URL(url).origin}/`;
+}
+
 /** Same for any Microsoft 365 address (SharePoint too): done when the tab lands back on its origin. */
 export async function signInAt(url: string, timeoutMs = 120_000): Promise<boolean> {
   const origin = new URL(url).origin;
-  const tab = await chrome.tabs.create({ url, active: false });
+  const tab = await chrome.tabs.create({ url: signInPage(url), active: false });
   const tabId = tab.id!;
   return new Promise<boolean>((resolve) => {
     let done = false;

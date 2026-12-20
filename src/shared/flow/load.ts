@@ -3,7 +3,7 @@
 // service API (see flowapi.ts), which Microsoft doesn't support for direct use.
 
 import { DataverseError, dvGet, dvUpdate, SignInNeeded } from "../dataverse/client";
-import { signInOnce } from "../dataverse/signin";
+import { signInOnce, signInPage } from "../dataverse/signin";
 import { API_STATE, editorJson, flowApi, flowPath, patchBody, type ApiFlow } from "./flowapi";
 
 export type LoadedFlow = {
@@ -66,7 +66,7 @@ export async function openFlow(place: FlowPlace): Promise<LoadedFlow> {
       if (err instanceof SignInNeeded) {
         // Not signed in to this environment's Dataverse address yet (Power Automate's own sign-in
         // doesn't cover it): sign in quietly once, else read the flow through Power Automate instead.
-        if (typeof chrome !== "undefined" && chrome.tabs && (await signInOnce(`${new URL(place.orgUrl).origin}/api/data/v9.2/WhoAmI`).catch(() => false))) {
+        if (typeof chrome !== "undefined" && chrome.tabs && (await signInOnce(signInPage(place.orgUrl)).catch(() => false))) {
           try {
             return await fromDataverse();
           } catch (again) {
