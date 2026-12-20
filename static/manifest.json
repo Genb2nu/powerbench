@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Powerbench",
   "short_name": "Powerbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tools for Power Platform makers and developers: flow JSON editor, connection reference cleanup, Dataverse API viewer and quick links.",
   "minimum_chrome_version": "116",
   "icons": {

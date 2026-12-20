@@ -15,6 +15,7 @@ import { UNSUPPORTED_NOTE } from "../shared/flow/flowapi";
 import { explainSaveError } from "../shared/flow/save-errors";
 import { addBackup, listBackups } from "../shared/flow/backups";
 import { validateFlowJson, type Problem } from "../shared/flow/validate";
+import { hasDesignerTab, readModifiedOn, reloadDesignerTabs, watchForOutsideChanges, type Watcher } from "../shared/flow/designer-sync";
 import { SignInNeeded } from "../shared/dataverse/client";
 import { envPill } from "../shared/env-pill";
 
@@ -69,12 +70,13 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
 
   let editor: monaco.editor.IStandaloneCodeEditor | undefined;
   let isDirty = () => false;
+  let stopWatching = () => undefined as void;
   let disposed = false;
 
   openFlow({ orgUrl: opts.orgUrl, environmentId: opts.environmentId, flowId: opts.flowId }).then(
     (flow) => {
       if (disposed) return;
-      ({ editor, isDirty } = render(root, flow, opts));
+      ({ editor, isDirty, stopWatching } = render(root, flow, opts));
     },
     (err: Error) => {
       if (disposed) return;
@@ -96,6 +98,7 @@ export function mountFlowEditor(container: HTMLElement, opts: FlowEditorOptions)
     },
     dispose() {
       disposed = true;
+      stopWatching();
       editor?.getModel()?.dispose();
       editor?.dispose();
     },
@@ -106,7 +109,7 @@ function render(
   root: HTMLElement,
   flow: LoadedFlow,
   opts: FlowEditorOptions,
-): { editor: monaco.editor.IStandaloneCodeEditor; isDirty(): boolean } {
+): { editor: monaco.editor.IStandaloneCodeEditor; isDirty(): boolean; stopWatching(): void } {
   const myFlow = flow.source === "flowapi";
   const scope = backupScope(flow, opts.orgUrl);
   let saved = flow.json; // what the flow holds now
@@ -191,6 +194,10 @@ function render(
     };
   };
 
+  // Set once the sync banner exists, below; save() runs long after that.
+  let outsideChanged: () => void = () => undefined;
+  let offerDesignerReload: () => void = () => undefined;
+
   let saving = false;
   const save = async (force: boolean) => {
     if (saving) return;
@@ -205,7 +212,8 @@ function render(
       await addBackup(scope, flow.workflowId, { savedAt: new Date().toISOString(), name: flow.name, json: saved });
       modifiedOn = await saveLoadedFlow(flow, opts.orgUrl, json, modifiedOn, force);
       saved = json;
-      opts.toast("Saved. Reload the designer tab to see the change there.");
+      opts.toast("Saved.");
+      offerDesignerReload();
       void refreshBackups();
     } catch (err) {
       if (err instanceof SaveConflict) {
@@ -414,10 +422,77 @@ function render(
   void chrome.storage.local.get(OUTLINE_KEY).then((v) => setOutline(v[OUTLINE_KEY] === true, false));
   drawOutline();
 
+  // ----- staying in step with the designer -----
+  // The designer cannot be patched from outside, so the two sides meet in the middle:
+  // the editor notices when the flow changed elsewhere, and offers to reload the designer
+  // after Powerbench writes.
+  const syncEl = h("div", "fe-sync");
+  syncEl.hidden = true;
+  const clearSync = () => {
+    syncEl.hidden = true;
+    syncEl.replaceChildren();
+  };
+  const say = (message: string, ...actions: HTMLElement[]) => {
+    syncEl.replaceChildren(h("span", undefined, message), ...actions, btn("Dismiss", clearSync, "btn"));
+    syncEl.hidden = false;
+  };
+
+  const reload = async () => {
+    try {
+      const fresh = await openFlow({ orgUrl: opts.orgUrl, environmentId: opts.environmentId, flowId: opts.flowId });
+      model.setValue(fresh.json);
+      saved = fresh.json;
+      modifiedOn = fresh.modifiedOn;
+      outline = buildOutline(saved);
+      drawOutline();
+      syncDirty();
+      clearSync();
+      opts.toast("Reloaded the flow as it is now.");
+    } catch (err) {
+      opts.toast(`Couldn't reload: ${(err as Error).message}`);
+    }
+  };
+
+  outsideChanged = () => {
+    // Someone else's version is on the server. Never overwrite the user's unsaved work
+    // without asking: offer, and say what reloading would cost.
+    const dirty = text() !== saved;
+    say(
+      dirty
+        ? "This flow changed somewhere else, and you have unsaved changes. Reloading replaces what you have here."
+        : "This flow changed somewhere else (the designer, or another person).",
+      btn(dirty ? "Reload and lose my changes" : "Reload", () => void reload(), "btn"),
+    );
+  };
+
+  offerDesignerReload = () => {
+    void hasDesignerTab(opts.flowId).then((open) => {
+      if (!open) return;
+      // In the in-page pane this editor is a frame inside the designer, so reloading it
+      // closes the pane. The save is already done, but say so rather than surprise anyone.
+      const inPane = typeof document !== "undefined" && document.body.classList.contains("in-pane");
+      say(
+        `Saved. The designer is still showing the old version.${inPane ? " Reloading it closes this pane." : ""}`,
+        btn(inPane ? "Reload the designer and close this" : "Reload the designer", () => {
+          void reloadDesignerTabs(opts.flowId).then((n) => {
+            clearSync();
+            opts.toast(n ? "Reloading the designer." : "Couldn't reach the designer tab; reload it yourself.");
+          });
+        }, "btn"),
+      );
+    });
+  };
+
+  const watcher = watchForOutsideChanges(
+    () => readModifiedOn(flow, opts.orgUrl),
+    () => modifiedOn,
+    () => outsideChanged(),
+  );
+
   const split = h("div", "fe-split");
   split.append(outlineWrap, host);
-  root.replaceChildren(meta, toolbar, problemsEl, split);
+  root.replaceChildren(meta, syncEl, toolbar, problemsEl, split);
   syncDirty();
   void refreshBackups();
-  return { editor, isDirty: () => text() !== saved };
+  return { editor, isDirty: () => text() !== saved, stopWatching: () => watcher.stop() };
 }
