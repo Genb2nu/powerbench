@@ -9,6 +9,7 @@ import { environmentIdOf, parsePage, webApiUrlFor, type PageContext } from "../s
 import { h } from "./dom";
 import { icon, type IconName } from "./icons";
 import { mountApiViewer } from "./views/api-viewer";
+import { mountAutonumberSeed } from "./views/autonumber-seed";
 import { mountConnectionRefs } from "./views/connection-refs";
 import { mountCopyEnv } from "./views/copy-env";
 import { mountDataSources } from "./views/data-sources";
@@ -205,6 +206,7 @@ const VIEW_INFO: Record<ViewId, { label: string; group: GroupId; next: string }>
   "connection-refs": { label: "Connection references", group: "power-automate", next: "" },
   "copy-env": { label: "Copy to another environment", group: "power-automate", next: "" },
   "api-viewer": { label: "API viewer", group: "dataverse", next: "" },
+  "autonumber-seed": { label: "Autonumber seed", group: "dataverse", next: "" },
   "sharepoint-ids": { label: "SharePoint IDs", group: "power-automate", next: "" },
   "flow-owners": { label: "Flow owners", group: "environment", next: "" },
   "data-sources": { label: "Data sources", group: "power-apps", next: "" },
@@ -218,6 +220,10 @@ function renderView(view: ViewId): void {
 
   if (view === "api-viewer") {
     mountApiViewer(bodyEl, { situation, actions, orgSaved: () => void refresh() });
+    return;
+  }
+  if (view === "autonumber-seed") {
+    mountAutonumberSeed(bodyEl, { situation, actions, orgSaved: () => void refresh() });
     return;
   }
   if (view === "sharepoint-ids") {

@@ -65,6 +65,14 @@ test("Flow owners and Data sources need a known Dataverse address", () => {
   assert.equal(state(url, "data-sources", known), "ready");
 });
 
+test("Autonumber seed sits under Dataverse and needs a known Dataverse address", () => {
+  const url = `https://make.powerapps.com/environments/${ENV}/home`;
+  assert.equal(TOOLS.find((t) => t.id === "autonumber-seed")!.group, "dataverse");
+  assert.equal(state(url, "autonumber-seed"), "needs-page");
+  assert.equal(state(url, "autonumber-seed", { [ENV]: "https://contoso.crm.dynamics.com" }), "ready");
+  assert.equal(state(`https://contoso.crm.dynamics.com/main.aspx?pagetype=entitylist&etn=account`, "autonumber-seed"), "ready");
+});
+
 test("no tool is left as a dead tile", () => {
   const planned = TOOLS.filter((t) => t.availability({ page: parsePage(""), environmentId: undefined, orgUrl: undefined }).state === "later");
   assert.deepEqual(planned.map((t) => t.id), ["formula-search"]);
