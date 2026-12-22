@@ -4,7 +4,7 @@
 import { parseEnvironmentList, setDiscoveredEnvironments } from "../shared/env-list";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
 import { ensureFoldButton } from "./fold";
-import { ensureButton, IN_FRAME, openPane, setTabUrl, togglePane } from "./pane";
+import { ensureButton, fitToolbar, IN_FRAME, openPane, setTabUrl, togglePane } from "./pane";
 
 // The side panel reads the page's Dataverse address from its request list
 // (see shared/discover.ts); the default list holds only 250 entries, too few for the designer.
@@ -32,6 +32,7 @@ const observer = new MutationObserver(() => {
     try {
       ensureButton();
       ensureFoldButton();
+      fitToolbar();
     } catch {
       /* never break the portal */
     }
@@ -188,3 +189,12 @@ if (!IN_FRAME) void (async () => {
     if (r.ok || (r.reason !== "not-signed-in-yet" && r.reason !== "not-ready")) return;
   }
 })();
+
+// A narrower window can push the designer's own commands out of view: fit again on resize.
+window.addEventListener("resize", () => {
+  try {
+    if (alive()) fitToolbar();
+  } catch {
+    /* never break the portal */
+  }
+});
