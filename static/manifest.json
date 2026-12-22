@@ -91,7 +91,11 @@
         "https://make.powerautomate.com/*",
         "https://make.preview.powerautomate.com/*",
         "https://make.gov.powerautomate.us/*",
-        "https://make.high.powerautomate.us/*"
+        "https://make.high.powerautomate.us/*",
+        "https://make.powerapps.com/*",
+        "https://make.preview.powerapps.com/*",
+        "https://make.gov.powerapps.us/*",
+        "https://make.high.powerapps.us/*"
       ]
     }
   ],
