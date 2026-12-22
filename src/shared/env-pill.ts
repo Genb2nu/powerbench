@@ -1,7 +1,7 @@
 // A small "which environment am I in" pill, filled in once the name is looked up.
 
 import { describeEnvironment, environmentText, type EnvironmentLabel } from "./env-list";
-import { isPowerAutomateHost } from "./page";
+import { isMakerHost } from "./page";
 
 export function envPill(environmentId?: string, orgUrl?: string): HTMLElement {
   const pill = document.createElement("span");
@@ -27,7 +27,7 @@ function askPortalForEnvironments(): Promise<boolean> {
     if (typeof chrome === "undefined" || !chrome.tabs) return false;
     const tabs = (await chrome.tabs.query({})).filter((t) => {
       try {
-        return t.id !== undefined && !!t.url && isPowerAutomateHost(new URL(t.url).hostname);
+        return t.id !== undefined && !!t.url && isMakerHost(new URL(t.url).hostname);
       } catch {
         return false;
       }

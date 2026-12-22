@@ -13,7 +13,7 @@
 //    It cannot be patched in place from outside, so Powerbench offers to reload its tab.
 
 import { dvGet } from "../dataverse/client";
-import { isPowerAutomateHost } from "../page";
+import { isMakerHost } from "../page";
 import { flowApi, flowPath, type ApiFlow } from "./flowapi";
 import type { LoadedFlow } from "./load";
 
@@ -50,7 +50,7 @@ export function isDesignerUrlFor(url: string | undefined, flowId: string): boole
   } catch {
     return false;
   }
-  if (!isPowerAutomateHost(u.hostname)) return false;
+  if (!isMakerHost(u.hostname)) return false;
   if (!u.pathname.toLowerCase().includes(flowId.toLowerCase())) return false;
   // The designer is the flow page itself; these other pages don't show the definition.
   return !/\/(details|runs|analytics|owners|connections|associatedApps)(\/|$)/i.test(u.pathname);

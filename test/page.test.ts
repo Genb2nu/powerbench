@@ -101,3 +101,29 @@ test("toolbar icon is enabled only on pages Powerbench has tools for", () => {
   assert.equal(isPowerbenchPage("chrome://extensions/"), false);
   assert.equal(isPowerbenchPage(undefined), false);
 });
+
+test("cloud flow opened from a solution in Power Apps is a flow page", () => {
+  for (const host of ["make.powerapps.com", "make.preview.powerapps.com", "make.gov.powerapps.us", "make.high.powerapps.us"]) {
+    const p = parsePage(`https://${host}/environments/${ENV}/solutions/${SOL}/objects/cloudflows/${FLOW}`);
+    assert.equal(p.kind, "flow", host);
+    if (p.kind === "flow") {
+      assert.equal(p.environmentId, ENV);
+      assert.equal(p.flowId, FLOW.toLowerCase());
+      assert.equal(p.solutionId, SOL.toLowerCase());
+    }
+  }
+});
+
+test("Power Apps pages without a flow stay Power Apps pages", () => {
+  assert.equal(parsePage(`https://make.powerapps.com/environments/${ENV}/solutions/${SOL}/objects/cloudflows`).kind, "power-apps");
+  assert.equal(parsePage(`https://make.powerapps.com/environments/${ENV}/solutions/${SOL}/objects/all`).kind, "power-apps");
+  assert.equal(parsePage(`https://make.powerapps.com/environments/${ENV}/solutions/${SOL}/objects/tables/${FLOW}`).kind, "power-apps");
+});
+
+test("parseFlowUrl reads a Power Apps cloud flow URL (designer button)", async () => {
+  const { parseFlowUrl } = await import("../src/shared/context");
+  const c = parseFlowUrl(`https://make.powerapps.com/environments/${ENV}/solutions/${SOL}/objects/cloudflows/${FLOW}`);
+  assert.equal(c?.flowId, FLOW.toLowerCase());
+  assert.equal(c?.solutionId, SOL.toLowerCase());
+  assert.equal(parseFlowUrl(`https://make.powerapps.com/environments/${ENV}/solutions/${SOL}/objects/cloudflows`), null);
+});

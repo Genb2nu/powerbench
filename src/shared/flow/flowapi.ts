@@ -5,7 +5,7 @@
 // Calls run inside an open Power Automate tab (content/env-capture.ts), with the sign-in
 // the portal already uses. Powerbench never holds that sign-in itself.
 
-import { isPowerAutomateHost } from "../page";
+import { isMakerHost } from "../page";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -42,7 +42,7 @@ type Reply = { ok: boolean; status?: number; json?: unknown; reason?: string };
 export async function flowApi<T>(environmentId: string, method: "GET" | "PATCH", path: string, body?: unknown): Promise<T> {
   const tabs = (await chrome.tabs.query({})).filter((t) => {
     try {
-      return t.id !== undefined && !!t.url && isPowerAutomateHost(new URL(t.url).hostname);
+      return t.id !== undefined && !!t.url && isMakerHost(new URL(t.url).hostname);
     } catch {
       return false;
     }
