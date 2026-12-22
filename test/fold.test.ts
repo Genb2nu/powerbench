@@ -21,3 +21,13 @@ test("the button offers collapse while any card is open, and nothing without car
   assert.equal(nextAction([card(false, 1)]), "expand");
   assert.equal(nextAction([card(true, 1, 50)]), null);
 });
+
+test("open fields and pickers inside a card are never clicked", () => {
+  const header = { expanded: false, width: 700, height: 56, role: "button", button: false, excluded: false, depth: 10 };
+  const combobox = { ...header, role: "combobox", depth: 14 };
+  const tallPanel = { ...header, height: 400, depth: 12 };
+  const plainDiv = { ...header, role: null, depth: 13 };
+  const realButton = { ...header, role: null, button: true, depth: 11 };
+  const picked = toClick([header, combobox, tallPanel, plainDiv, realButton], true);
+  assert.deepEqual(picked.map((c) => c.depth), [10, 11, 13]);
+});

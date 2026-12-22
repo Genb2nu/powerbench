@@ -81,7 +81,7 @@ function makeButton(floating: boolean): HTMLButtonElement {
   b.title = "Edit this flow's JSON in Powerbench";
   b.setAttribute("aria-label", "Open the flow JSON in Powerbench");
   // Looks like the designer's own toolbar buttons: no border, blue icon, dark label.
-  b.innerHTML = `<span style="display:inline-flex;color:${PA_BLUE}">${CODE_ICON}</span><span>JSON</span>`;
+  b.innerHTML = `<span style="display:inline-flex;color:${PA_BLUE}">${CODE_ICON}</span><span class="pb-label">JSON</span>`;
   Object.assign(b.style, {
     display: "inline-flex",
     alignItems: "center",
@@ -130,7 +130,9 @@ export function ensureButton(): void {
     // Already in the toolbar next to the anchor: nothing to do.
     if (existing && existing.parentElement === anchor.parentElement && existing.style.position !== "fixed") return;
     existing?.remove();
-    anchor.insertAdjacentElement("afterend", makeButton(false));
+    const b = makeButton(false);
+    anchor.insertAdjacentElement("afterend", b);
+    matchToolbar(b, anchor);
     return;
   }
   if (existing || IN_FRAME) return;
@@ -140,6 +142,55 @@ export function ensureButton(): void {
   // Give the designer a moment to draw its toolbar before falling back to a floating button.
   if (!floatingSince) floatingSince = Date.now();
   if (Date.now() - floatingSince > 4000) document.body.append(makeButton(true));
+}
+
+/**
+ * Sizes our toolbar button like the designer's own (height, font, padding, line height,
+ * alignment), read from the button next to it, so the row lines up. Colours stay ours:
+ * the neighbour is often a greyed-out Undo or Redo.
+ */
+export function matchToolbar(b: HTMLElement, like: HTMLElement): void {
+  try {
+    const cs = getComputedStyle(like);
+    Object.assign(b.style, {
+      height: cs.height,
+      lineHeight: cs.lineHeight,
+      fontFamily: cs.fontFamily,
+      fontSize: cs.fontSize,
+      fontWeight: cs.fontWeight,
+      paddingTop: cs.paddingTop,
+      paddingBottom: cs.paddingBottom,
+      marginTop: cs.marginTop,
+      marginBottom: cs.marginBottom,
+      verticalAlign: cs.verticalAlign,
+      alignSelf: cs.alignSelf === "auto" ? "center" : cs.alignSelf,
+      boxSizing: cs.boxSizing,
+    } satisfies Partial<CSSStyleDeclaration>);
+  } catch {
+    /* keep our own sizes */
+  }
+}
+
+/**
+ * When the toolbar has no room (a narrow window), our buttons drop their labels and keep
+ * their icons, so the designer's own commands (Save, Flow checker, Test) stay in view.
+ * Measured with labels shown each time, so they come back when the window widens.
+ */
+export function fitToolbar(): void {
+  const ours = ["powerbench-json-button", "powerbench-fold-button"].map((id) => document.getElementById(id)).filter((x): x is HTMLElement => !!x && x.style.position !== "fixed");
+  if (!ours.length) return;
+  const bar = ours[0]!.parentElement;
+  if (!bar) return;
+  const labels = ours.flatMap((b) => [...b.querySelectorAll<HTMLElement>(".pb-label")]);
+  labels.forEach((l) => (l.style.display = ""));
+  const right = Math.min(bar.getBoundingClientRect().right, document.documentElement.clientWidth);
+  const top = ours[0]!.getBoundingClientRect().top;
+  const kids = [...bar.children].filter((k): k is HTMLElement => k instanceof HTMLElement && k.offsetParent !== null);
+  const crowded = bar.scrollWidth > bar.clientWidth + 1 || kids.some((k) => {
+    const r = k.getBoundingClientRect();
+    return r.right > right + 1 || Math.abs(r.top - top) > r.height / 2; // cut off, or wrapped to a second row
+  });
+  if (crowded) labels.forEach((l) => (l.style.display = "none"));
 }
 
 // ---------- the pane ----------

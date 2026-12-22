@@ -4,9 +4,11 @@
 // so every step is wrapped so a failure only leaves the button doing nothing.
 
 import { nextAction, toClick, type FoldCandidate } from "./fold-logic";
+import { fitToolbar, matchToolbar } from "./pane";
 
 const FOLD_ID = "powerbench-fold-button";
-const EXCLUDE = '[role="toolbar"], [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], header, nav, #powerbench-pane';
+const EXCLUDE =
+  '[role="toolbar"], [role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], [role="combobox"], [contenteditable="true"], header, nav, #powerbench-pane';
 
 const ICON = {
   collapse:
@@ -27,26 +29,40 @@ function scan(): Found[] {
   const out: Found[] = [];
   for (const el of document.querySelectorAll<HTMLElement>("[aria-expanded]")) {
     if (el.offsetParent === null) continue; // hidden
-    out.push({ el, expanded: el.getAttribute("aria-expanded") === "true", width: el.getBoundingClientRect().width, excluded: !!el.closest(EXCLUDE), depth: depthOf(el) });
+    const r = el.getBoundingClientRect();
+    out.push({
+      el,
+      expanded: el.getAttribute("aria-expanded") === "true",
+      width: r.width,
+      height: r.height,
+      role: el.getAttribute("role"),
+      button: el.tagName === "BUTTON",
+      excluded: !!el.closest(EXCLUDE),
+      depth: depthOf(el),
+    });
   }
   return out;
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Clicks cards until none is left in the wrong state (opening a scope can reveal more). */
+/**
+ * Clicks cards until none is left in the wrong state (opening a scope can reveal more).
+ * All clicks of a round go in one pass; the designer redraws once afterwards.
+ */
 async function foldAll(open: boolean): Promise<number> {
   let clicked = 0;
-  for (let round = 0; round < 8; round++) {
-    const todo = toClick(scan(), open);
+  const seen = new Set<HTMLElement>();
+  for (let round = 0; round < 6; round++) {
+    const todo = toClick(scan(), open).filter((c) => !seen.has(c.el));
     if (!todo.length) break;
     for (const c of todo) {
+      seen.add(c.el); // a header that ignores the click isn't clicked again
       if (!c.el.isConnected) continue;
       c.el.click();
       clicked++;
-      await wait(30);
     }
-    await wait(250);
+    await wait(150);
   }
   return clicked;
 }
@@ -54,7 +70,7 @@ async function foldAll(open: boolean): Promise<number> {
 function paint(b: HTMLButtonElement, action: "collapse" | "expand"): void {
   b.dataset.action = action;
   const label = action === "collapse" ? "Collapse all" : "Expand all";
-  b.innerHTML = `<span style="display:inline-flex;color:#0f6cbd">${ICON[action]}</span><span>${label}</span>`;
+  b.innerHTML = `<span style="display:inline-flex;color:#0f6cbd">${ICON[action]}</span><span class="pb-label">${label}</span>`;
   b.title = `${label} steps (Powerbench)`;
   b.setAttribute("aria-label", `${label} steps`);
 }
@@ -89,7 +105,9 @@ function makeButton(): HTMLButtonElement {
       .catch(() => 0)
       .finally(() => {
         b.disabled = false;
-        paint(b, open ? "collapse" : "expand");
+        // What the page shows now decides the label; if nothing is left to fold, offer the opposite.
+        paint(b, nextAction(scan()) ?? (open ? "collapse" : "expand"));
+        fitToolbar();
       });
   });
   return b;
@@ -115,4 +133,5 @@ export function ensureFoldButton(): void {
   const b = makeButton();
   paint(b, action);
   json!.insertAdjacentElement("afterend", b);
+  matchToolbar(b, json!);
 }
