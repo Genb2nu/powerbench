@@ -39,6 +39,24 @@ function findAnchor(): HTMLElement | null {
     const el = document.querySelector<HTMLElement>(s);
     if (el?.parentElement && el.offsetParent !== null) return el;
   }
+  return commandBarEdit();
+}
+
+/**
+ * A flow's details page (no designer toolbar): the "Edit" command in the page's command bar,
+ * so JSON sits next to it. Power Apps shows details and designer under the same kind of URL,
+ * so this is told apart by the page, not the address. The item's wrapper is returned, so the
+ * button lands between commands rather than inside one.
+ */
+function commandBarEdit(): HTMLElement | null {
+  for (const el of document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')) {
+    if (el.offsetParent === null || el.textContent?.trim() !== "Edit") continue;
+    const bar = el.closest<HTMLElement>('[role="menubar"], [role="toolbar"], .ms-CommandBar, [class*="commandBar" i], [class*="CommandBar"]');
+    if (!bar || el.getBoundingClientRect().top > 200) continue; // the page's command bar, not the Details card's Edit link
+    let item: HTMLElement = el;
+    while (item.parentElement && item.parentElement !== bar && item.parentElement.children.length === 1) item = item.parentElement;
+    return item;
+  }
   return null;
 }
 
@@ -64,6 +82,8 @@ function makeButton(floating: boolean): HTMLButtonElement {
     font: '400 14px "Segoe UI", "Segoe UI Web (West European)", system-ui, sans-serif',
     cursor: "pointer",
     flexShrink: "0",
+    alignSelf: "center",
+    verticalAlign: "middle",
   } satisfies Partial<CSSStyleDeclaration>);
   b.addEventListener("pointerenter", () => (b.style.background = "#f5f5f5"));
   b.addEventListener("pointerleave", () => (b.style.background = floating ? "#ffffff" : "transparent"));
@@ -98,6 +118,9 @@ export function ensureButton(): void {
     return;
   }
   if (existing) return;
+  // Power Apps pages have their own layout around the flow; a floating button covers it. There,
+  // the button shows only where it has a place (the designer toolbar, or the command bar).
+  if (!/powerautomate\./i.test(location.hostname)) return;
   // Give the designer a moment to draw its toolbar before falling back to a floating button.
   if (!floatingSince) floatingSince = Date.now();
   if (Date.now() - floatingSince > 4000) document.body.append(makeButton(true));
