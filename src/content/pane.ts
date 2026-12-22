@@ -20,11 +20,23 @@ const PA_BLUE = "#0f6cbd";
 const CODE_ICON =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/></svg>';
 
+/**
+ * In a frame (Power Apps shows the flow designer inside one), the page address that says which
+ * flow this is belongs to the tab, not the frame; designer.ts asks the service worker for it.
+ */
+export const IN_FRAME = window.top !== window;
+let tabUrl: string | undefined;
+export function setTabUrl(url: string | undefined): void {
+  tabUrl = url;
+}
+
 /** Designer pages: a flow URL that isn't its details, run history or analytics page. */
 function designerFlow() {
-  const ctx = parseFlowUrl(location.href);
+  const href = IN_FRAME ? tabUrl : location.href;
+  if (!href) return null;
+  const ctx = parseFlowUrl(href);
   if (!ctx) return null;
-  if (/\/(details|runs|analytics|owners|connections)(\/|$)/i.test(location.pathname)) return null;
+  if (/\/(details|runs|analytics|owners|connections)(\/|$)/i.test(new URL(href).pathname)) return null;
   return ctx;
 }
 
@@ -34,6 +46,8 @@ function findAnchor(): HTMLElement | null {
     'button[title*="Redo" i]',
     'button[aria-label*="Undo" i]',
     'button[title*="Undo" i]',
+    '[role="menuitem"][aria-label*="Redo" i]',
+    '[role="menuitem"][aria-label*="Undo" i]',
   ];
   for (const s of sel) {
     const el = document.querySelector<HTMLElement>(s);
@@ -93,8 +107,10 @@ function makeButton(floating: boolean): HTMLButtonElement {
   b.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
+    // In a frame the pane belongs to the whole tab, so the top page opens it (via the worker).
     // Fails only if the extension was reloaded since the page opened: drop the stale button.
-    togglePane().catch(() => b.remove());
+    const toggle = IN_FRAME ? chrome.runtime.sendMessage({ type: "powerbench:toggle-pane" }) : togglePane();
+    Promise.resolve(toggle).catch(() => b.remove());
   });
   return b;
 }
@@ -117,7 +133,7 @@ export function ensureButton(): void {
     anchor.insertAdjacentElement("afterend", makeButton(false));
     return;
   }
-  if (existing) return;
+  if (existing || IN_FRAME) return;
   // Power Apps pages have their own layout around the flow; a floating button covers it. There,
   // the button shows only where it has a place (the designer toolbar, or the command bar).
   if (!/powerautomate\./i.test(location.hostname)) return;
