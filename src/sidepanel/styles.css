@@ -215,3 +215,27 @@ button { font: inherit; color: inherit; }
 .pb-status-text .muted { font-size: 11px; }
 .pb-status-foot { display: flex; justify-content: flex-end; padding: 6px 2px 2px; }
 .pb-status-foot .btn { font-size: 11px; padding: 2px 10px; }
+
+/* Autonumber seed */
+.an-list { max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.an-pick { display: flex; gap: 9px; align-items: flex-start; padding: 7px 10px; border-top: 1px solid var(--line); cursor: pointer; }
+.an-pick:first-child { border-top: 0; }
+.an-pick:hover { background: var(--surface-2); }
+.an-pick input { margin: 2px 0 0; accent-color: var(--accent); }
+.an-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.an-text code, .an-next code { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
+.an-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.an-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.an-row:first-child { border-top: 0; padding-top: 0; }
+.an-row:last-child { padding-bottom: 0; }
+.an-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--muted); }
+.an-facts strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.an-next { white-space: nowrap; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.an-next input, .an-fill input { width: 110px; font: inherit; border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; }
+.an-next input:focus, .an-fill input:focus { outline: none; border-color: var(--accent); }
+.an-next input[aria-invalid="true"] { border-color: #c4314b; }
+.an-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.an-warn { font-size: 12px; color: #6b4600; border-left: 3px solid #e0a100; padding-left: 8px; }
+.an-bad { font-size: 12px; color: #8a1c25; overflow-wrap: anywhere; }
+.an-good { font-size: 12px; color: #1d5b2f; }
+.an-change { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }

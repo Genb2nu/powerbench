@@ -49,7 +49,7 @@ async function openInPage(s: Situation, tab: string): Promise<boolean> {
   }
 }
 
-export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer" | "sharepoint-ids" | "flow-owners" | "data-sources";
+export type ViewId = "flow-editor" | "connection-refs" | "copy-env" | "api-viewer" | "sharepoint-ids" | "flow-owners" | "data-sources" | "autonumber-seed";
 
 export type Tool = {
   id: string;
@@ -198,6 +198,15 @@ export const TOOLS: Tool[] = [
     group: "dataverse",
     availability: (s) => (s.orgUrl || s.environmentId ? ready : needs(NEED_ENV)),
     run: (_s, act) => act.openView("api-viewer"),
+  },
+  {
+    id: "autonumber-seed",
+    label: "Autonumber seed",
+    description: "See and reset the autonumber seed on many tables at once",
+    icon: "numbers",
+    group: "dataverse",
+    availability: (s) => (s.orgUrl ? ready : needs(NEED_ORG)),
+    run: (_s, act) => act.openView("autonumber-seed"),
   },
   {
     id: "solutions",

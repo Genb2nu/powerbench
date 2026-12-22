@@ -111,6 +111,20 @@ export async function dvAction(orgUrl: string, action: string, body: unknown): P
   });
 }
 
+/** Call an unbound Web API action that answers with a value, e.g. GetAutoNumberSeed. */
+export async function dvActionResult<T>(orgUrl: string, action: string, body: unknown): Promise<T> {
+  const raw = await send(orgUrl, action, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
+  try {
+    return JSON.parse(raw.text) as T;
+  } catch {
+    throw new SignInNeeded(orgUrl); // an HTML sign-in page instead of JSON
+  }
+}
+
 function errorMessage(raw: Raw): string {
   try {
     const body = JSON.parse(raw.text) as { error?: { message?: string } };
