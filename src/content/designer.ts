@@ -4,7 +4,7 @@
 import { parseEnvironmentList, setDiscoveredEnvironments } from "../shared/env-list";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
 import { ensureFoldButton } from "./fold";
-import { ensureButton, openPane } from "./pane";
+import { ensureButton, IN_FRAME, openPane, setTabUrl, togglePane } from "./pane";
 
 // The side panel reads the page's Dataverse address from its request list
 // (see shared/discover.ts); the default list holds only 250 entries, too few for the designer.
@@ -139,6 +139,9 @@ function flowCall(method: string, path: string, body: unknown): Promise<CallRepl
 // Messages from Powerbench's own pages (other extensions and web pages can't send these).
 chrome.runtime.onMessage.addListener((msg: { type?: string; method?: string; path?: string; body?: unknown; tab?: string }, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return false;
+  // Frames (the designer inside Power Apps) answer nothing here: messages sent to the whole tab
+  // reach every frame, and a frame's quick "not ready" would beat the top page's real answer.
+  if (IN_FRAME) return false;
   if (msg?.type === "powerbench:list-environments") {
     void listNow().then(reply);
     return true;
@@ -154,6 +157,10 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; method?: string; pat
     setTimeout(() => location.reload(), 0);
     return false;
   }
+  if (msg?.type === "powerbench:toggle-pane") {
+    void togglePane().then(() => reply(true), () => reply(false));
+    return true;
+  }
   if (msg?.type === "powerbench:open-pane") {
     void openPane(msg.tab).then(reply, () => reply(false));
     return true;
@@ -161,8 +168,19 @@ chrome.runtime.onMessage.addListener((msg: { type?: string; method?: string; pat
   return false;
 });
 
+// In a frame (the designer inside Power Apps), learn the tab's address once: it names the flow.
+if (IN_FRAME)
+  void chrome.runtime
+    .sendMessage({ type: "powerbench:tab-url" })
+    .then((url: unknown) => {
+      setTabUrl(typeof url === "string" ? url : undefined);
+      ensureButton();
+      ensureFoldButton();
+    })
+    .catch(() => undefined);
+
 // Refresh the list on every Power Automate visit, once the portal has signed in to its API.
-void (async () => {
+if (!IN_FRAME) void (async () => {
   for (const wait of [4000, 8000, 15000]) {
     await new Promise((r) => setTimeout(r, wait));
     if (!alive()) return;

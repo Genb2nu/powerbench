@@ -6,6 +6,21 @@ import { serveTopFetch } from "../shared/top-fetch";
 
 serveTopFetch();
 
+// For the designer script in a frame (Power Apps shows the flow designer inside one): the tab's
+// own address, which names the flow, and opening the pane on the top page, where it has room.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || !sender.tab?.id) return false;
+  if (msg?.type === "powerbench:tab-url") {
+    reply(sender.tab.url ?? null);
+    return false;
+  }
+  if (msg?.type === "powerbench:toggle-pane") {
+    chrome.tabs.sendMessage(sender.tab.id, { type: "powerbench:toggle-pane" }, { frameId: 0 }).then(reply, () => reply(false));
+    return true;
+  }
+  return false;
+});
+
 // Clicking the toolbar icon opens the side panel.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
 
