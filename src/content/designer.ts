@@ -3,6 +3,7 @@
 // and adds the JSON button to the flow designer.
 import { parseEnvironmentList, setDiscoveredEnvironments } from "../shared/env-list";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
+import { ensureFoldButton } from "./fold";
 import { ensureButton, openPane } from "./pane";
 
 // The side panel reads the page's Dataverse address from its request list
@@ -30,6 +31,7 @@ const observer = new MutationObserver(() => {
     if (!alive()) return stop();
     try {
       ensureButton();
+      ensureFoldButton();
     } catch {
       /* never break the portal */
     }
@@ -39,6 +41,7 @@ const observer = new MutationObserver(() => {
 function stop(): void {
   observer.disconnect();
   document.getElementById("powerbench-json-button")?.remove();
+  document.getElementById("powerbench-fold-button")?.remove();
   document.getElementById("powerbench-pane")?.remove();
 }
 
@@ -46,7 +49,12 @@ const watch = () => observer.observe(document.body, { childList: true, subtree: 
 if (document.body) watch();
 else document.addEventListener("DOMContentLoaded", watch, { once: true });
 // A quiet page still gets the button (or its floating fallback after 4 s).
-for (const ms of [1000, 3000, 5000]) setTimeout(() => alive() && ensureButton(), ms);
+for (const ms of [1000, 3000, 5000])
+  setTimeout(() => {
+    if (!alive()) return;
+    ensureButton();
+    ensureFoldButton();
+  }, ms);
 
 // ---------- environment list from content/env-capture.ts (page world) ----------
 
