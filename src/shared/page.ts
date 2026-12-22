@@ -39,7 +39,8 @@ export type ModelAppPage =
 
 /**
  * Maker portal hosts: commercial, the early-release preview, and US Government (GCC High, GCC).
- * Keep in step with host_permissions and content_scripts in static/manifest.json.
+ * Keep in step with host_permissions, content_scripts and web_accessible_resources in static/manifest.json
+ * (test/manifest.test.ts checks that every maker host is in all three).
  */
 const POWER_AUTOMATE_HOST_RE = /^make\.(?:preview\.)?powerautomate\.com$|^make\.(?:gov|high)\.powerautomate\.us$/;
 const POWER_APPS_HOST_RE = /^make\.(?:preview\.)?powerapps\.com$|^make\.(?:gov|high)\.powerapps\.us$/;
