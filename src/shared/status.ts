@@ -5,7 +5,7 @@
 
 import { dvGet, SignInNeeded } from "./dataverse/client";
 import { signInOnce, signInPage } from "./dataverse/signin";
-import { isPowerAutomateHost } from "./page";
+import { isMakerHost } from "./page";
 import { hasSharePointAccess, knownTenant, spSignedIn } from "./sharepoint";
 
 export type ServiceId = "flow" | "dataverse" | "sharepoint";
@@ -23,7 +23,7 @@ async function flowState(): Promise<ServiceState> {
   const base = { id: "flow" as const, label: "Power Automate" };
   const tabs = (await chrome.tabs.query({})).filter((t) => {
     try {
-      return t.id !== undefined && !!t.url && isPowerAutomateHost(new URL(t.url).hostname);
+      return t.id !== undefined && !!t.url && isMakerHost(new URL(t.url).hostname);
     } catch {
       return false;
     }

@@ -6,6 +6,13 @@ const GUID_RE = new RegExp(GUID);
 const ENV_RE = /\/(?:environments|e)\/([^/?#]+)/;
 const FLOW_RE = new RegExp(`/flows/(?:shared/)?(${GUID})`);
 const SOLUTION_RE = new RegExp(`/solutions/(${GUID})`);
+/** A cloud flow opened from a solution in Power Apps: /solutions/{id}/objects/cloudflows/{flowId}. */
+const CLOUDFLOW_RE = new RegExp(`/objects/cloudflows/(${GUID})`);
+
+/** The flow ID in a maker-portal path: Power Automate's /flows/{id} or Power Apps' /objects/cloudflows/{id}. */
+export function flowIdInPath(pathname: string): string | undefined {
+  return lower(FLOW_RE.exec(pathname)?.[1] ?? CLOUDFLOW_RE.exec(pathname)?.[1]);
+}
 
 /** View types a model-driven app puts in its URL: system views and personal views. */
 export const VIEW_TYPE_SYSTEM = "1039"; // savedquery
@@ -39,6 +46,8 @@ const POWER_APPS_HOST_RE = /^make\.(?:preview\.)?powerapps\.com$|^make\.(?:gov|h
 
 export const isPowerAutomateHost = (host: string) => POWER_AUTOMATE_HOST_RE.test(host.toLowerCase());
 export const isPowerAppsHost = (host: string) => POWER_APPS_HOST_RE.test(host.toLowerCase());
+/** Either maker portal: both can show a flow's designer, and both load env-capture and the designer script. */
+export const isMakerHost = (host: string) => isPowerAutomateHost(host) || isPowerAppsHost(host);
 
 const lower = (s: string | undefined) => s?.toLowerCase();
 const stripBraces = (s: string) => s.replace(/[{}]/g, "");
@@ -57,12 +66,15 @@ export function parsePage(rawUrl: string | undefined): PageContext {
   const solutionId = lower(SOLUTION_RE.exec(u.pathname)?.[1]);
 
   if (isPowerAutomateHost(host)) {
-    const flowId = lower(FLOW_RE.exec(u.pathname)?.[1]);
+    const flowId = flowIdInPath(u.pathname);
     if (environmentId && flowId) return { kind: "flow", url, environmentId, flowId, solutionId };
     return { kind: "power-automate", url, environmentId, solutionId };
   }
 
   if (isPowerAppsHost(host)) {
+    // A cloud flow opened from a solution in Power Apps is the same flow, in the same designer.
+    const flowId = flowIdInPath(u.pathname);
+    if (environmentId && flowId) return { kind: "flow", url, environmentId, flowId, solutionId };
     // Studio links carry the app as app-id=/providers/Microsoft.PowerApps/apps/<guid>.
     const appParam = u.searchParams.get("app-id") ?? "";
     const appId = lower(GUID_RE.exec(appParam)?.[0]);

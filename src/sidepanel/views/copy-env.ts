@@ -5,7 +5,7 @@
 import { dvGet, listConnectionReferences, listSolutions, SignInNeeded, type ConnectionReference, type Solution } from "../../shared/dataverse/client";
 import { describeEnvironment, environmentText, getDiscoveredEnvironments, type DiscoveredEnvironment, type EnvironmentLabel } from "../../shared/env-list";
 import { getKnownOrgs, rememberOrgUrl, type KnownOrg } from "../../shared/environments";
-import { isPowerAutomateHost } from "../../shared/page";
+import { isMakerHost } from "../../shared/page";
 import { addBackup } from "../../shared/flow/backups";
 import { connectorLabel, readRefs, type FlowRef } from "../../shared/flow/connrefs";
 import { autoMap, copyFlow, findFlowsByName, findSourceValues, retarget, type ExistingFlow, type RefMapping } from "../../shared/flow/copy";
@@ -119,7 +119,7 @@ async function refreshFromPortal(st: State): Promise<void> {
   draw();
   const tabs = (await chrome.tabs.query({})).filter((t) => {
     try {
-      return t.id !== undefined && !!t.url && isPowerAutomateHost(new URL(t.url).hostname);
+      return t.id !== undefined && !!t.url && isMakerHost(new URL(t.url).hostname);
     } catch {
       return false;
     }

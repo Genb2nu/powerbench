@@ -9,7 +9,7 @@ import { statusPill } from "../sidepanel/status-pill";
 import { describeEnvironment, environmentText } from "../shared/env-list";
 import { discoverOrgUrl } from "../shared/discover";
 import { getEnvironmentUrls, setEnvironmentUrl } from "../shared/environments";
-import { isPowerAutomateHost, parsePage } from "../shared/page";
+import { isMakerHost, parsePage } from "../shared/page";
 import { h } from "../sidepanel/dom";
 import type { Situation, ToolActions, ViewId } from "../sidepanel/tools";
 import { mountConnectionRefs } from "../sidepanel/views/connection-refs";
@@ -61,7 +61,7 @@ async function flowTab(): Promise<chrome.tabs.Tab | undefined> {
   return tabs.find((t) => {
     if (!t.url) return false;
     try {
-      return isPowerAutomateHost(new URL(t.url).hostname) && t.url.toLowerCase().includes(flowId);
+      return isMakerHost(new URL(t.url).hostname) && t.url.toLowerCase().includes(flowId);
     } catch {
       return false;
     }

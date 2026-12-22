@@ -39,7 +39,7 @@ test("the flow id has to match, case aside", () => {
 
 test("other sites are never reloaded, whatever their path says", () => {
   assert.equal(isDesignerUrlFor(`https://evil.example.com/environments/${ENV}/flows/${FLOW}`, FLOW), false);
-  assert.equal(isDesignerUrlFor(`https://make.powerapps.com/environments/${ENV}/flows/${FLOW}`, FLOW), false);
+  assert.equal(isDesignerUrlFor(`https://make.powerapps.com.evil.example/environments/${ENV}/flows/${FLOW}`, FLOW), false);
   assert.equal(isDesignerUrlFor(undefined, FLOW), false);
   assert.equal(isDesignerUrlFor("not a url", FLOW), false);
   assert.equal(isDesignerUrlFor(base, ""), false);
@@ -48,4 +48,8 @@ test("other sites are never reloaded, whatever their path says", () => {
 test("the preview and US Government portals are the designer too", () => {
   for (const host of ["make.preview.powerautomate.com", "make.gov.powerautomate.us", "make.high.powerautomate.us"])
     assert.equal(isDesignerUrlFor(`https://${host}/environments/${ENV}/flows/${FLOW}`, FLOW), true, host);
+});
+
+test("a cloud flow opened from a solution in Power Apps is that flow's designer too", () => {
+  assert.equal(isDesignerUrlFor(`https://make.powerapps.com/environments/${ENV}/solutions/abcdef01-2345-6789-abcd-ef0123456789/objects/cloudflows/${FLOW}`, FLOW), true);
 });
